@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(pe_nextgen_probe LANGUAGES CXX)
+if(NOT WIN32)
+    message(FATAL_ERROR "The DirectX 12 probe requires Windows.")
+endif()
+add_executable(pe-nextgen-probe gpu_probe.cpp)
+target_compile_features(pe-nextgen-probe PRIVATE cxx_std_17)
+target_link_libraries(pe-nextgen-probe PRIVATE d3d12 dxgi)
