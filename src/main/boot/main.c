@@ -1376,8 +1376,17 @@ static void Host_InitOptions(int enabled) {
     host_options.frame_interpolation = 1; /* Owner requested display-only 60 Hz; saved explicit choice loads afterward. */
     host_options.widescreen = 1; /* Genuine wide default only when no saved choice. */
 #else
+#ifdef PE_PS5
     host_options.frame_interpolation = 0;
     host_options.widescreen = 0;
+#else
+    /* Modernized desktop defaults; explicit saved preferences still override. */
+    host_options.frame_interpolation = 1;
+    host_options.widescreen = 1;
+    host_options.scale = 4;
+    host_options.antialiasing = 1;
+    host_options.model_filtering = 1;
+#endif
 #endif
 #ifdef PE_PS5_GPU_NATIVE
     host_options.show_fps=1; /* Temporary owner-requested display counter. */
