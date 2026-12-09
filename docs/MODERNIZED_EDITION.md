@@ -2,9 +2,15 @@
 
 Desktop-first modernization of the existing native engine. Preserve original gameplay, story, save compatibility, animation timing, actor skeletons and classic renderer. Do not distribute disc assets.
 
+## Additive development rules
+- Audit the current fork and pinned PsyZ revision before each change; inventory existing functionality and tests, including platform-specific implementations.
+- Enhance existing implementations in place when feasible. Add opt-in controls only for genuinely new features; leave original defaults unchanged. Avoid parallel settings, duplicate render paths without justification, and removal of existing features.
+- Keep desktop and PS5 capabilities distinct. A desktop Vulkan feature must not silently alter PS5 behavior.
+- Require before/after regression evidence for affected features; verify old config files and missing replacement assets behave as before.
+
 ## Milestone 1: baseline
 - Pin game, PsyZ and SDL revisions. Build with CMake and run CTest with BUILD_TESTING=ON.
-- Fresh desktop defaults: 4x internal scaling, 60 Hz interpolated gameplay, widescreen, AA and model filtering. Saved settings override defaults. PS5 defaults unchanged.
+- Preserve all existing defaults, saved preferences, CLI options, settings UI, configuration formats and platform-specific behavior. Reuse existing scaling, interpolation, widescreen, AA, model filtering and HD background settings; do not duplicate them.
 - Verify title, Carnegie Hall, first battle, menus, FMVs and save/load against classic settings. Record frame pacing and simulation timing.
 
 ## Milestone 2: HD asset and UI pipeline
