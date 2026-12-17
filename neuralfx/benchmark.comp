@@ -1,0 +1,22 @@
+#version 450
+// Synthetic convolution workload, not a trained neural renderer.
+// Dispatch ceil(width/8), ceil(height/8), 1. Ping-pong distinct buffers.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0,std430) readonly buffer Input { float x[]; };
+layout(set=0,binding=1,std430) writeonly buffer Output { float y[]; };
+layout(set=0,binding=2,std430) readonly buffer Weights { float w[]; };
+layout(push_constant) uniform Params { uint width; uint height; } p;
+void main() {
+  uvec2 q=gl_GlobalInvocationID.xy;
+  if(q.x>=p.width || q.y>=p.height) return;
+  for(uint o=0;o<16;o++){
+    float sum=0.0;
+    for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+      ivec2 s=clamp(ivec2(q)+ivec2(i,j),ivec2(0),ivec2(p.width,p.height)-1);
+      uint b=(uint(s.y)*p.width+uint(s.x))*16;
+      uint k=(o*9+uint((j+1)*3+i+1))*16;
+      for(uint c=0;c<16;c++) sum+=x[b+c]*w[k+c];
+    }
+    y[(q.y*p.width+q.x)*16+o]=max(sum,0.0);
+  }
+}
