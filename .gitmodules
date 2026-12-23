@@ -1,3 +1,12 @@
 [submodule "third_party/psyz"]
 	path = third_party/psyz
 	url = https://github.com/khasinski/parasite-eve-psyz.git
+[submodule "companions/resident-evil"]
+	path = companions/resident-evil
+	url = https://github.com/khasinski/pe-mod-resident-evil.git
+[submodule "companions/layeredfs"]
+	path = companions/layeredfs
+	url = https://github.com/savageforengland-hue/parasite-eve-layeredfs.git
+[submodule "companions/re-play"]
+	path = companions/re-play
+	url = https://github.com/sirebacon/parasite-eve-pc.git
