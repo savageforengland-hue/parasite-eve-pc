@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Expansion Studio</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #dee6eb;
+        background: #101418;
+        font: 14px/1.5 system-ui;
+      }
+      header,
+      nav,
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      header {
+        padding: 14px 22px;
+        background: #1c2128;
+        border-bottom: 1px solid #313941;
+      }
+      strong {
+        font-size: 18px;
+        letter-spacing: -0.6px;
+      }
+      i {
+        color: #72e2be;
+        font-style: normal;
+      }
+      nav {
+        padding: 9px 18px;
+        border-bottom: 1px solid #303841;
+        background: #171b21;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+        background: #252c34;
+        border: 1px solid #39434e;
+        border-radius: 6px;
+        padding: 7px 10px;
+        min-width: 0;
+        max-width: 100%;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 550;
+      }
+      button:hover,
+      button.active {
+        border-color: #79daba;
+        color: #86edce;
+        background: #193831;
+      }
+      button.primary {
+        background: #78e1bf;
+        color: #102721;
+      }
+      button:disabled {
+        opacity: 0.38;
+        cursor: default;
+      }
+      nav button {
+        border-color: transparent;
+        background: none;
+      }
+      main {
+        display: grid;
+        grid-template-columns: 215px minmax(0, 1fr) 300px;
+        min-height: calc(100vh - 125px);
+      }
+      aside {
+        padding: 17px;
+        background: #191e24;
+        border-right: 1px solid #303840;
+      }
+      aside:last-child {
+        border-left: 1px solid #303840;
+      }
+      article {
+        padding: 22px;
+        min-width: 0;
+      }
+      h2 {
+        margin: 0 0 16px;
+        font-size: 21px;
+      }
+      h3 {
+        font: 600 11px system-ui;
+        letter-spacing: 1.7px;
+        color: #91a6b5;
+        text-transform: uppercase;
+        margin: 18px 0 10px;
+      }
+      label {
+        display: block;
+        color: #b4c4cd;
+        font-size: 13px;
+        margin-bottom: 12px;
+      }
+      label > * {
+        display: block;
+        margin-top: 5px;
+        width: 100%;
+        color: #f1f4f7;
+      }
+      label input[type="checkbox"] {
+        width: auto;
+        display: inline;
+      }
+      aside > button {
+        width: 100%;
+        margin-bottom: 6px;
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+      .card {
+        background: #1e252c;
+        border: 1px solid #353e47;
+        border-radius: 9px;
+        padding: 14px;
+        margin: 10px 0;
+      }
+      small,
+      p {
+        color: #abbcc7;
+        white-space: pre-line;
+      }
+      small {
+        font-size: 12px;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        touch-action: none;
+        border-radius: 8px;
+      }
+      #field {
+        aspect-ratio: 16/9;
+        background: #10181e;
+        cursor: crosshair;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(16, 1fr);
+        gap: 4px;
+        margin: 5px 0;
+      }
+      .grid button {
+        padding: 0;
+        height: 32px;
+      }
+      .grid .active {
+        background: #72dfbe;
+      }
+      .grow {
+        flex: 1;
+      }
+      audio {
+        width: 100%;
+      }
+      #note {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #e7fff7;
+        color: #142d27;
+        border-radius: 7px;
+        padding: 12px 22px;
+        z-index: 10;
+        max-height: 50vh;
+        overflow: auto;
+        white-space: pre-line;
+      }
+      #note:empty {
+        display: none;
+      }
+      .danger {
+        color: #ff9990;
+      }
+      #play {
+        max-width: 1000px;
+        margin: auto;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      button:focus-visible {
+        outline: 2px solid white;
+      }
+      @media (max-width: 940px) {
+        main {
+          grid-template-columns: 175px 1fr;
+        }
+        aside:last-child {
+          grid-column: 1/-1;
+        }
+      }
+      @media (max-width: 620px) {
+        main {
+          display: block;
+        }
+        aside > button {
+          width: auto;
+        }
+        article {
+          padding: 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="note" role="status"></div>
+<script id="packed" type="application/json">null</script>

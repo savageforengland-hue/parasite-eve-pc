@@ -23,6 +23,7 @@ typedef struct PeDisc {
     uint32_t payload_offset;
     PeDiscFile root;
     char error[192];
+    struct StudioLayers *layers;
 } PeDisc;
 
 /* Read-only ISO9660 access to ISO, MODE2/2352 BIN, a single-track CUE or a CHD

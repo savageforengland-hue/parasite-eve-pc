@@ -1,0 +1,22 @@
+{
+  "name": "expansion-studio",
+  "version": "0.1.0",
+  "description": "",
+  "main": "desktop.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "python smoke.py",
+    "desktop": "python package.py"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "esbuild": "^0.25.10",
+    "fflate": "^0.8.2",
+    "prettier": "^3.10.3",
+    "three": "^0.180.0"
+  },
+  "private": true
+}

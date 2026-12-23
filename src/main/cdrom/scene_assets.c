@@ -1,7 +1,7 @@
-#include "pe1/dialogue_alpha.h"
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
+#include "pe1/dialogue_alpha.h"
 #include "common.h"
 #include "pe1/asset_find.h"
 #include <psyz/audio.h>
@@ -342,6 +342,7 @@ static uint32_t le32(const unsigned char *p) {
  * hunks. Only the sector part of the first track is exposed, so the rest of
  * the code reads it exactly as it reads a BIN. */
 #include <libchdr/chd.h>
+#include "studio_layers.h"
 
 typedef struct PeChd {
     chd_file *file;
@@ -435,6 +436,9 @@ static int read_image(PeDisc *disc, uint64_t offset, void *data, size_t size) {
 #endif
     if (!read_ok)
         return fail(disc, "Cannot read the disc image");
+    if (disc->layers && offset >= disc->track_offset)
+        studio_overlay(disc->layers, offset-disc->track_offset, disc->sector_size,
+                       disc->payload_offset, data, size);
     return 1;
 }
 
@@ -572,6 +576,18 @@ int pe_disc_open(PeDisc *disc, const char *path) {
         if (!decode_record(disc, sector + 156, sizeof(sector) - 156, &disc->root))
             break;
         if (!disc->root.directory) break;
+        const char *cache = getenv("PE_STUDIO_CACHE");
+        if (cache && *cache) {
+            const char *serials[] = {"SLUS_006.62", "SLUS_006.68", "SLPS_012.30", "SLPS_012.31"};
+            PeDiscFile serial;
+            for (unsigned i=0; i<4; ++i) {
+                if (!pe_disc_find(disc, serials[i], &serial)) continue;
+                FILE *file = Disc_Utf8File(cache, "rb");
+                disc->layers = studio_read_layers(file, 1+i%2, 1+i/2);
+                if (file) fclose(file);
+                break;
+            }
+        }
         disc->error[0] = 0;
         return 1;
     }
@@ -584,6 +600,8 @@ int pe_disc_read_image(PeDisc *disc, uint64_t offset, void *data, size_t size) {
 }
 
 void pe_disc_close(PeDisc *disc) {
+    free(disc->layers);
+    disc->layers = NULL;
     chd_release(disc);
     if (disc->stream) fclose(disc->stream);
     disc->stream = NULL;

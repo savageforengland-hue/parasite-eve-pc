@@ -44,8 +44,12 @@ def profile(name, action):
             raise SystemExit(f"Build {name} first.")
         home = ROOT / "studio-data" / name
         home.mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ, PE_CONFIG_HOME=str(home))
+        cache = home / "mods/layeredfs/override_cache.bin"
+        if name == "addons" and cache.is_file():
+            env["PE_STUDIO_CACHE"] = str(cache)
         subprocess.run([str(binary)], cwd=binary.parent, check=True,
-                       env=dict(os.environ, PE_CONFIG_HOME=str(home)))
+                       env=env)
         return
     run("cmake", "-S", src, "-B", out, "-DPE_MODS=ON", "-DBUILD_TESTING=ON",
         "-DCMAKE_BUILD_TYPE=RelWithDebInfo", *flags)
@@ -83,7 +87,7 @@ def profile(name, action):
         "--no-tests=error", "-R", "^(" + "|".join(tests) + ")$")
 
 def main():
-    choices = ["setup", *PROFILES, *TOOLS]
+    choices = ["editor", "setup", *PROFILES, *TOOLS]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("module", choices=choices)
     parser.add_argument("args", nargs=argparse.REMAINDER)
@@ -102,7 +106,10 @@ def main():
         elif argv[0] in ("layeredfs", "replay", "lighting", "language"):
             argv.append("--help")
     opts = parser.parse_args(argv)
-    if opts.module == "setup":
+    if opts.module == "editor":
+        import webbrowser
+        webbrowser.open((ROOT / "tools/expansion/ExpansionStudio.html").as_uri())
+    elif opts.module == "setup":
         update = ["submodule", "update", "--init", "--depth", "1"]
         run("git", *update, "companions", "third_party/psyz")
         run("git", "-C", PLAY, *update, "third_party/psyz")
