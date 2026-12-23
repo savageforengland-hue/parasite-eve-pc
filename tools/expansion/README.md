@@ -1,4 +1,4 @@
-# Expansion Studio 0.5 • Offline desktop preview
+# Expansion Studio 0.6 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -46,3 +46,7 @@ The desktop editor and game executable are separate. The Linux port build requir
 ### Find lines selected during play
 
 Start the port using Start-Live on the same disc. Open a conversation in game. In the editor choose Dialogue → Read recent dialogue. The editor checks the last eight boxes and opens the latest matching room. Seen in game shows observed pages for that room, newest first. Repeat to collect more references before they leave the history. Only page numbers are remembered for the session. Save actual edits to keep them. Use Room references or Full shared bank to see other lines. This button reads the game and does not inject changes into an open box.
+
+## Draw a walkable area
+
+Choose a room, import your own background, and position Start on the floor. Select Draw walk area and click around the allowed floor. Finish area closes the outline and creates a mesh of small triangles. Undo point and Cancel area let you revise it. The outline cannot cross itself and must contain Start. Clear walk area removes the restriction. Save the project to keep it. The walkable area applies in Studio playtests and exported Studio campaigns. It does not change the original game's collision mesh or export a native PC-port field.

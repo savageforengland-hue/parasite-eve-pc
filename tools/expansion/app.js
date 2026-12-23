@@ -435,6 +435,16 @@ function verify(v) {
       ![room.x, room.y].every(Number.isFinite)
     )
       throw Error("Invalid room coordinates");
+    if (room.walkArea != null && !validWalkArea(room.walkArea))
+      throw Error("Invalid walkable area in " + room.name);
+    if (room.walkTriangles != null) {
+      if (
+        !room.walkArea ||
+        JSON.stringify(room.walkTriangles) !==
+          JSON.stringify(makeWalkTriangles(room.walkArea))
+      )
+        throw Error("Invalid walk triangles in " + room.name);
+    }
     for (let o of room.objects) {
       if (
         !Object.hasOwn(colors, o.kind) ||
@@ -538,7 +548,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.5");
+  $("i", panel, "EXPANSION STUDIO   /   0.6");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -717,6 +727,8 @@ function libraryScenes(left, mid, right) {
       btn(right, "Use in selected room", () =>
         edit(() => {
           r.source = temp.source;
+          delete r.walkArea;
+          delete r.walkTriangles;
           r.bg = "";
           obj = null;
           tab = "Field";
@@ -950,8 +962,143 @@ const colors = {
   Wall: "#77899a",
   Spawn: "#fff",
 };
+function inWalkArea(points, x, y) {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const a = points[i],
+      b = points[j];
+    const cross = (x - a.x) * (b.y - a.y) - (y - a.y) * (b.x - a.x);
+    if (
+      Math.abs(cross) < 1e-7 &&
+      x >= Math.min(a.x, b.x) &&
+      x <= Math.max(a.x, b.x) &&
+      y >= Math.min(a.y, b.y) &&
+      y <= Math.max(a.y, b.y)
+    )
+      return true;
+    if (
+      a.y > y !== b.y > y &&
+      x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x
+    )
+      inside = !inside;
+  }
+  return inside;
+}
+function validWalkArea(points) {
+  if (
+    !Array.isArray(points) ||
+    points.length < 3 ||
+    points.length > 200 ||
+    points.some(
+      (p) =>
+        !p ||
+        !Number.isFinite(p.x) ||
+        !Number.isFinite(p.y) ||
+        p.x < 0 ||
+        p.x > 960 ||
+        p.y < 0 ||
+        p.y > 540,
+    )
+  )
+    return false;
+  const cross = (a, b, c) =>
+    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  let area = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i],
+      b = points[(i + 1) % points.length];
+    if (Math.hypot(a.x - b.x, a.y - b.y) < 1) return false;
+    area += a.x * b.y - b.x * a.y;
+    for (let j = i + 1; j < points.length; j++) {
+      if (j === i + 1 || (i === 0 && j === points.length - 1)) continue;
+      const c = points[j],
+        d = points[(j + 1) % points.length];
+      const ab1 = cross(a, b, c),
+        ab2 = cross(a, b, d),
+        cd1 = cross(c, d, a),
+        cd2 = cross(c, d, b);
+      if (
+        ab1 * ab2 <= 0 &&
+        cd1 * cd2 <= 0 &&
+        Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x)) <=
+          Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x)) &&
+        Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)) <=
+          Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y))
+      )
+        return false;
+    }
+  }
+  return Math.abs(area) > 1;
+}
+function makeWalkTriangles(points) {
+  const cross = (a, b, c) =>
+    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const vertices = points.map((p) => ({ x: p.x, y: p.y }));
+  let signed = 0;
+  for (let i = 0; i < vertices.length; i++) {
+    const a = vertices[i],
+      b = vertices[(i + 1) % vertices.length];
+    signed += a.x * b.y - b.x * a.y;
+  }
+  if (signed < 0) vertices.reverse();
+  let ears = [];
+  while (vertices.length > 3) {
+    let found = false;
+    for (let i = 0; i < vertices.length; i++) {
+      const a = vertices[(i + vertices.length - 1) % vertices.length],
+        b = vertices[i],
+        c = vertices[(i + 1) % vertices.length];
+      if (cross(a, b, c) <= 1e-7) continue;
+      if (
+        vertices.some(
+          (p, j) =>
+            j !== i &&
+            j !== (i + 1) % vertices.length &&
+            j !== (i + vertices.length - 1) % vertices.length &&
+            cross(a, b, p) >= -1e-7 &&
+            cross(b, c, p) >= -1e-7 &&
+            cross(c, a, p) >= -1e-7,
+        )
+      )
+        continue;
+      ears.push([a, b, c]);
+      vertices.splice(i, 1);
+      found = true;
+      break;
+    }
+    if (!found)
+      throw Error("Remove points that lie on the same straight line.");
+  }
+  ears.push(vertices);
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  for (let level = 0; level < 3; level++)
+    ears = ears.flatMap(([a, b, c]) => {
+      const ab = mid(a, b),
+        bc = mid(b, c),
+        ca = mid(c, a);
+      return [
+        [a, ab, ca],
+        [ab, b, bc],
+        [ca, bc, c],
+        [ab, bc, ca],
+      ];
+    });
+  return ears;
+}
+function inWalkTriangle(t, x, y) {
+  const side = (a, b) => (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+  return (
+    side(t[0], t[1]) >= -1e-6 &&
+    side(t[1], t[2]) >= -1e-6 &&
+    side(t[2], t[0]) >= -1e-6
+  );
+}
 function blocked(a, x, y) {
   return (
+    (a.walkArea &&
+      !(a.walkTriangles
+        ? a.walkTriangles.some((t) => inWalkTriangle(t, x, y))
+        : inWalkArea(a.walkArea, x, y))) ||
     x < 10 ||
     x > 950 ||
     y < 10 ||
@@ -964,6 +1111,9 @@ function blocked(a, x, y) {
     )
   );
 }
+let walkDrawing = false,
+  walkPoints = [],
+  walkRoom = null;
 function draw(n, a) {
   let cv = $("canvas", n);
   cv.width = 960;
@@ -1029,6 +1179,44 @@ function draw(n, a) {
       g.stroke();
       g.restore();
     }
+    const points = walkDrawing && !game ? walkPoints : a.walkArea;
+    if (!game && points?.length) {
+      g.save();
+      g.beginPath();
+      g.moveTo(points[0].x, points[0].y);
+      for (const p of points.slice(1)) g.lineTo(p.x, p.y);
+      if (!walkDrawing && points.length >= 3) {
+        g.closePath();
+        g.fillStyle = "#55d6a344";
+        g.fill();
+      }
+      if (!walkDrawing && a.walkTriangles) {
+        g.strokeStyle = "#82f4c3aa";
+        g.lineWidth = 0.7;
+        for (const tri of a.walkTriangles) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.stroke();
+        }
+        g.beginPath();
+        g.moveTo(points[0].x, points[0].y);
+        for (const p of points.slice(1)) g.lineTo(p.x, p.y);
+        g.closePath();
+      }
+      g.lineWidth = 3;
+      g.strokeStyle = "#82f4c3";
+      g.stroke();
+      for (const p of points) {
+        g.beginPath();
+        g.arc(p.x, p.y, 5, 0, Math.PI * 2);
+        g.fillStyle = "#e6fff3";
+        g.fill();
+      }
+      g.restore();
+    }
     for (let o of [
       ...a.objects,
       game
@@ -1091,6 +1279,11 @@ function draw(n, a) {
   return { cv, paint };
 }
 function fieldView(mid, right) {
+  if (walkRoom !== r.id) {
+    walkDrawing = false;
+    walkPoints = [];
+    walkRoom = r.id;
+  }
   let top = row(mid);
   $("h2", top, r.name, "grow");
   if (r.source) btn(top, "Dialogue", () => openDialogue(r.source), "primary");
@@ -1117,7 +1310,12 @@ function fieldView(mid, right) {
       obj = null;
     }),
   );
-  btn(top, "▶ Test room", () => start(r.id));
+  btn(top, "▶ Test room", () => {
+    if (walkDrawing) return tip("Finish or cancel the walkable area first.");
+    if (blocked(r, r.x, r.y))
+      return tip("Move Start inside the walkable area first.");
+    start(r.id);
+  });
   let { cv, paint } = draw(mid, r),
     drag,
     origin,
@@ -1161,6 +1359,57 @@ function fieldView(mid, right) {
     },
     snap ? "active" : "",
   );
+  btn(
+    tools,
+    walkDrawing ? "Finish area" : "Draw walk area",
+    () => {
+      if (!walkDrawing) {
+        walkDrawing = true;
+        walkPoints = [];
+        clean = false;
+        render();
+        return;
+      }
+      if (!validWalkArea(walkPoints))
+        return tip("Add at least three points around a non-crossing area.");
+      if (!inWalkArea(walkPoints, r.x, r.y))
+        return tip("Include the Start marker inside your walkable area.");
+      let triangles;
+      try {
+        triangles = makeWalkTriangles(walkPoints);
+      } catch (e) {
+        return tip(e.message);
+      }
+      edit(() => {
+        r.walkArea = walkPoints.map((p) => ({ ...p }));
+        r.walkTriangles = triangles;
+        walkDrawing = false;
+        walkPoints = [];
+      });
+    },
+    walkDrawing ? "primary" : "",
+  );
+  if (walkDrawing) {
+    btn(tools, "Undo point", () => {
+      walkPoints.pop();
+      paint();
+    });
+    btn(tools, "Cancel area", () => {
+      walkDrawing = false;
+      walkPoints = [];
+      render();
+    });
+    hint(
+      mid,
+      "Click around the floor to outline where the player can walk. Finish area creates small triangles. Include Start inside it.",
+    );
+  } else if (r.walkArea)
+    btn(tools, "Clear walk area", () =>
+      edit(() => {
+        delete r.walkArea;
+        delete r.walkTriangles;
+      }),
+    );
   const coords = $("small", tools, "960 × 540", "grow");
   const clamp = (v, max) =>
     Math.min(max, Math.max(10, snap ? Math.round(v / 30) * 30 : v));
@@ -1175,6 +1424,11 @@ function fieldView(mid, right) {
   cv.onpointerdown = (e) => {
     if (clean) return;
     let [x, y] = pos(e);
+    if (walkDrawing) {
+      if (walkPoints.length < 200) walkPoints.push({ x, y });
+      paint();
+      return;
+    }
     obj = r.objects
       .slice()
       .reverse()
@@ -1208,6 +1462,7 @@ function fieldView(mid, right) {
     }
   };
   cv.onpointerup = cv.onpointercancel = () => {
+    if (walkDrawing) return;
     if (moved) queueDraft();
     moved = false;
     drag = null;
@@ -1237,6 +1492,8 @@ function fieldView(mid, right) {
         let src = await data(f);
         edit(() => {
           delete r.source;
+          delete r.walkArea;
+          delete r.walkTriangles;
           r.bg = src;
         });
       }),
@@ -1879,6 +2136,9 @@ async function modelView(mid, right, a, portrait = false) {
   }
 }
 function start(roomId) {
+  let first = p.rooms.find((a) => a.id === roomId);
+  if (!first || blocked(first, first.x, first.y))
+    return tip("Move Start inside the walkable area first.");
   game = {
     hp: p.health,
     energy: p.energy,
