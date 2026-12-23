@@ -88,3 +88,4 @@ test_regex*.py
 /harness/fixtures/cards/
 /harness/fixtures/scenarios/
 /build-harness/
+/studio-data/

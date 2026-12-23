@@ -1,3 +1,5 @@
+**Modular fork** · [Studio setup and RE-Play instructions](STUDIO.md)
+
 # Parasite Eve
 
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/bQkCVvrkem)
