@@ -5,6 +5,10 @@ const check = (ok, msg) => {
 };
 const align = (n) => 4 * Math.ceil(n / 4);
 export function readGLB(buffer) {
+  check(
+    buffer instanceof ArrayBuffer && buffer.byteLength >= 28,
+    "The GLB file is incomplete.",
+  );
   const view = new DataView(buffer),
     u = (i) => view.getUint32(i, true);
   check(
@@ -13,6 +17,10 @@ export function readGLB(buffer) {
       u(8) === buffer.byteLength &&
       u(16) === 0x4e4f534a,
     "Expected a GLB 2.0 file.",
+  );
+  check(
+    u(12) <= buffer.byteLength - 28 && u(12) % 4 === 0,
+    "The GLB JSON chunk is incomplete.",
   );
   const doc = JSON.parse(
     new TextDecoder().decode(new Uint8Array(buffer, 20, u(12))),
@@ -105,13 +113,19 @@ function matrix(asset) {
   const index = asset.doc.skins[0].inverseBindMatrices;
   if (index == null) return null;
   const a = asset.doc.accessors[index],
-    v = asset.doc.bufferViews[a.bufferView];
+    v = asset.doc.bufferViews[a?.bufferView];
   check(
-    a.type === "MAT4" &&
+    a &&
+      v &&
+      v.buffer === 0 &&
+      !v.extensions &&
+      a.type === "MAT4" &&
       a.componentType === 5126 &&
       !a.sparse &&
       a.count === asset.doc.skins[0].joints.length &&
-      (!v.byteStride || v.byteStride === 64),
+      (!v.byteStride || v.byteStride === 64) &&
+      (a.byteOffset || 0) + a.count * 64 <= v.byteLength &&
+      (v.byteOffset || 0) + v.byteLength <= asset.bin.byteLength,
     "Unsupported inverse bind matrices.",
   );
   return new Uint8Array(
