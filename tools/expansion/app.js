@@ -1,3 +1,5 @@
+import { swap } from "./swap.mjs";
+import { compile, dialogueEditor } from "./dialogue.js";
 import { readDisc, display, pickFloor } from "./disc.js";
 import { liveScene } from "./live.js";
 import * as T from "three";
@@ -375,6 +377,8 @@ function exportZip() {
     "project.json": strToU8(JSON.stringify(p)),
     "Play.html": strToU8(playable()),
   };
+  if (Object.keys(p.dialogue || {}).length)
+    files["lang/Studio-Dialogue.pelang"] = compile(p.dialogue, discs);
   let text = "format = 2\n";
   for (let c of p.calls) {
     text +=
@@ -396,7 +400,7 @@ function exportZip() {
       files["costumes/" + safe(m.name) + "_" + m.id.slice(0, 6) + ".glb"] =
         new Uint8Array(awaitBytes(m.src));
   files["README.txt"] = strToU8(
-    "Open Play.html offline with your North American disc image. Open project.json in Expansion Studio to edit. Copy pe_calls to the PC profile. Place compatible GLBs from costumes in F1 > Import > Open the folder and scan. The studio campaign runs inside Play.html only.",
+    "Open Play.html offline with your North American disc image. Open project.json in Expansion Studio to edit. Install lang/Studio-Dialogue.pelang if present via F1 > Language. Copy pe_calls to the PC profile. Place compatible GLBs from costumes in F1 > Import > Open the folder and scan. The studio campaign runs inside Play.html only.",
   );
   save(safe(p.title) + ".zip", zipSync(files, { level: 3 }));
 }
@@ -413,6 +417,16 @@ function verify(v) {
     !Number.isFinite(v.energy)
   )
     throw Error("Invalid campaign settings");
+  if (
+    v.dialogue &&
+    (typeof v.dialogue !== "object" ||
+      Array.isArray(v.dialogue) ||
+      Object.entries(v.dialogue).some(
+        ([k, value]) =>
+          !/^([a-f0-9]{8})\/[0-9]{3}$/.test(k) || typeof value !== "string",
+      ))
+  )
+    throw Error("Invalid dialogue edits");
   let ids = new Set();
   for (let room of v.rooms) {
     if (
@@ -523,7 +537,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.2");
+  $("i", panel, "EXPANSION STUDIO   /   0.3");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -595,6 +609,12 @@ function libraryScenes(left, mid, right) {
         currentDisc.rooms[0],
       v = a.views[previewIndex] || a.views[0];
     let top = row(mid);
+    btn(
+      top,
+      "Dialogue",
+      () => openDialogue({ serial: currentDisc.serial, map: a.map }),
+      "primary",
+    );
     $("h2", top, a.label + "  /  Camera " + (v.j + 1), "grow");
     btn(top, "Previous map", () => change(-1)).disabled =
       currentDisc.rooms.indexOf(a) === 0;
@@ -717,6 +737,14 @@ function libraryScenes(left, mid, right) {
   }
   preview();
 }
+let dialogueMap = 1;
+function openDialogue(source) {
+  if (source && discs.has(source.serial))
+    currentDisc = discs.get(source.serial);
+  dialogueMap = source?.map ?? previewMap ?? currentDisc.rooms[0].map;
+  tab = "Dialogue";
+  render();
+}
 function render() {
   cleanup.splice(0).forEach((f) => f());
   app.replaceChildren();
@@ -772,6 +800,7 @@ function render() {
     tabs = [
       "Disc scenes",
       "Field",
+      "Dialogue",
       "Live scene",
       "Events",
       "Campaign",
@@ -786,6 +815,8 @@ function render() {
       nav,
       t,
       () => {
+        if (t === "Dialogue")
+          return openDialogue(tab === "Disc scenes" ? null : r.source);
         tab = t;
         render();
       },
@@ -796,6 +827,26 @@ function render() {
     left = $("aside", main),
     mid = $("article", main),
     right = $("aside", main);
+  if (tab === "Dialogue")
+    return dialogueEditor({
+      disc: currentDisc,
+      map: dialogueMap,
+      project: p,
+      mark,
+      queueDraft,
+      save,
+      compilePack: () => compile(p.dialogue, discs),
+      select: (map) => openDialogue({ serial: currentDisc.serial, map }),
+      left,
+      mid,
+      right,
+      $,
+      hint,
+      h,
+      btn,
+      row,
+      card,
+    });
   if (tab === "Disc scenes") return libraryScenes(left, mid, right);
   if (tab === "Live scene")
     return liveScene({
@@ -869,6 +920,7 @@ function render() {
           tab = "Field";
           render();
         });
+        if (a.source) btn(box, "Dialogue", () => openDialogue(a.source));
         for (let o of a.objects)
           if (o.kind === "Door")
             hint(
@@ -1040,6 +1092,7 @@ function draw(n, a) {
 function fieldView(mid, right) {
   let top = row(mid);
   $("h2", top, r.name, "grow");
+  if (r.source) btn(top, "Dialogue", () => openDialogue(r.source), "primary");
   btn(top, "Room settings", () => {
     obj = null;
     render();
@@ -1396,7 +1449,7 @@ function library(left, mid, right) {
       mid,
       {
         Models:
-          "Import a self-contained GLB, OBJ or FBX model to preview it and adjust its orientation.",
+          "Import a self-contained GLB, OBJ or FBX model to preview it and adjust its orientation. For a mesh swap, start with an animated GLB and choose a replacement with the same rig. The PC port uses its own animations.",
         Music: "Compose a loop or import a recording.",
         Sounds: "Import WAV, OGG, MP3 or M4A audio.",
         Calls: "Write a conversation for the PC port after a phone save.",
@@ -1443,7 +1496,74 @@ function library(left, mid, right) {
       );
     hint(right, "Export ZIP includes pe_calls text for the PC port.");
   }
-  if (key === "models") modelView(mid, right, item);
+  if (key === "models") {
+    if (item.ext === "glb") {
+      h(left, "Model replacement");
+      btn(
+        left,
+        "Replace mesh, keep clips",
+        () =>
+          pick(".glb", async (file) => {
+            const result = swap(awaitBytes(item.src), await file.arrayBuffer());
+            const src = await data(
+              new Blob([result.buffer], { type: "model/gltf-binary" }),
+            );
+            if (!p.models.includes(item))
+              throw Error("Select the original model again.");
+            const next = {
+              ...item,
+              src,
+              id: id(),
+              name: file.name.replace(/\.glb$/i, "") + " · animated",
+              speed: 100,
+              clip: 0,
+              transfer: {
+                tracks: result.tracks,
+                joints: result.joints,
+                clips: result.clips,
+              },
+            };
+            edit(() => {
+              p.models.push(next);
+              selected.Models = next.id;
+              for (const room of p.rooms)
+                for (const actor of room.objects)
+                  if (actor.model === item.id) actor.model = next.id;
+            });
+            tip(
+              "Copied " +
+                result.clips +
+                " clips and verified " +
+                result.tracks +
+                " tracks. Undo to restore assignments.",
+            );
+          }),
+        "primary",
+      );
+      btn(left, "Save selected GLB", () =>
+        save(safe(item.name) + ".glb", awaitBytes(item.src)),
+      );
+      hint(
+        left,
+        "Select an animated source GLB, then choose a replacement with the same named skeleton. Studio keeps the original, copies its stored clips at original speed and updates matching portrait assignments.",
+      );
+      if (item.transfer)
+        hint(
+          card(mid),
+          item.transfer.clips +
+            " clips · " +
+            item.transfer.tracks +
+            " tracks verified · " +
+            item.transfer.joints +
+            " joints",
+        );
+      hint(
+        mid,
+        "The PC port applies its own movements to imported costumes. Embedded GLB clips play in Studio and compatible GLB viewers.",
+      );
+    }
+    modelView(mid, right, item);
+  }
   if (key === "sounds") audioView(mid, right, item);
   btn(
     right,
@@ -1660,6 +1780,7 @@ async function modelView(mid, right, a, portrait = false) {
               src,
               id: id(),
               name: a.name + " baked",
+              transfer: undefined,
               ext: "glb",
               yaw: 0,
               scale: 100,
@@ -1700,7 +1821,40 @@ async function modelView(mid, right, a, portrait = false) {
     controls = new OrbitControls(camera, renderer.domElement);
     let mixer = new T.AnimationMixer(root),
       clock = new T.Clock();
-    if (animations[a.clip]) mixer.clipAction(animations[a.clip]).play();
+    if (animations[a.clip]) {
+      const action = mixer.clipAction(animations[a.clip]);
+      action.play();
+      if (!portrait) {
+        const line = row(mid);
+        const pause = btn(line, "Pause", () => {
+          action.paused = !action.paused;
+          pause.textContent = action.paused ? "Play" : "Pause";
+        });
+        const seek = $("input", line, null, "grow");
+        seek.type = "range";
+        seek.min = 0;
+        seek.max = action.getClip().duration;
+        seek.step = "0.001";
+        seek.setAttribute("aria-label", "Animation time");
+        const time = $("small", line);
+        seek.oninput = () => {
+          action.paused = true;
+          pause.textContent = "Play";
+          action.time = seek.valueAsNumber;
+          mixer.update(0);
+        };
+        let tick = setInterval(() => {
+          if (document.activeElement !== seek || !action.paused)
+            seek.value = action.time;
+          time.textContent =
+            action.time.toFixed(2) +
+            " / " +
+            action.getClip().duration.toFixed(2) +
+            " s";
+        }, 80);
+        cleanup.push(() => clearInterval(tick));
+      }
+    }
     renderer.setAnimationLoop(() => {
       mixer.update(clock.getDelta());
       controls.update();

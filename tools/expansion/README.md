@@ -1,4 +1,4 @@
-# Expansion Studio 0.2 • Offline desktop preview
+# Expansion Studio 0.3 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -22,3 +22,15 @@ During free movement try Move near, or Use current position and adjust raw X/Z (
 ## Other tools
 
 Models previews embedded GLB, OBJ and FBX files. Adjust clip speed, scale and yaw, then bake a GLB. Rigging requires a separate tool. Music and Sounds support patterns, recording import, trim, speed and WAV export. The ZIP can include compatible GLBs for F1 → Import and phone dialogue for pe_calls. These editors do not extract retail character meshes, scripts or music. Only open trusted projects.
+
+## Edit room dialogue
+
+Choose a disc scene and click Dialogue. Type directly into a page. Keep the original control tokens in order. Search the full shared bank for lines missing from Room references, or use All dialogue to search across banks. Script analysis can miss dynamic references and include possible matches. Some rooms have no bank. Changes to a shared page appear everywhere it is used. Restore resets a page. Save keeps your project editable.
+
+Save .pelang exports your edits for the port's language mod. Export ZIP includes the same file under lang when dialogue has changed. Keep the original disc unchanged. Check line widths in game. One reserved record in M035 (page 112) cannot be exported if changed.
+
+## Swap a mesh
+
+In Models import and select an animated, self-contained GLB. Choose Replace mesh, keep clips and pick your new GLB. Use the same named skeleton, hierarchy, rest pose and inverse bind matrices. The replacement supplies geometry, skin weights and materials. Its clips are replaced by the original tracks. Check contact points using pause and scrub before saving the selected GLB. The original stays in the project.
+
+This is a GLB editing workflow. The native PC costume loader uses game motions and its own rig requirements. The tool does not extract native characters or automatically retarget unrelated skeletons. Different proportions and weights can still change how a pose looks.

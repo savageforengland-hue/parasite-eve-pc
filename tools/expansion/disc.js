@@ -1,3 +1,4 @@
+import { readBank } from "./dialogue.js";
 // USA disc structures follow tools/lighting-editor/assets.py. All data stays on device.
 const u = (b, i) => b.getUint32(i, true),
   h = (b, i) => b.getUint16(i, true),
@@ -69,7 +70,19 @@ export async function readDisc(file, report = () => {}) {
     if ((at + n) * 2048 > img.length) throw Error("Outside PE.IMG");
     return sectors(img.lba + at, n);
   };
-  let rooms = [];
+  let rooms = [],
+    banks = new Map(),
+    dialogue = new Map();
+  function indexBank(data, map) {
+    try {
+      let bank = readBank(data, map, banks);
+      if (bank) dialogue.set(map, bank);
+    } catch {
+      /* Incomplete text tables must not prevent camera loading. */
+    }
+  }
+  if (img.length >= 2016 * 2048) indexBank(await chunk(1975, 41), 0);
+
   for (let i = 0; i < 450; i++) {
     let a = offset + 8 * i,
       start = u(program, a),
@@ -80,8 +93,9 @@ export async function readDisc(file, report = () => {}) {
     if (!count) continue;
     if (i % 20 === 0) report("Reading camera tables · " + (i + 1) + " / 450");
     try {
-      let data = await chunk(start + scratch + tex, count),
-        g = payload(data, 28),
+      let data = await chunk(start + scratch + tex, count);
+      indexBank(data, i + 1);
+      let g = payload(data, 28),
         views = [];
       for (let j = 0; j < Math.min(128, h(g, 10)); j++) {
         let c = slice(g, u(g, 28) + 52 * j, 52),
@@ -113,6 +127,8 @@ export async function readDisc(file, report = () => {}) {
     );
   return {
     serial,
+    banks,
+    dialogue,
     rooms,
     async load(map, index) {
       let entry = rooms.find((x) => x.map === map),
