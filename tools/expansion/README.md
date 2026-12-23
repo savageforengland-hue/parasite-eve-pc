@@ -1,4 +1,4 @@
-# Expansion Studio 0.7 • Offline desktop preview
+# Expansion Studio 0.8 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -56,3 +56,9 @@ Choose a room, import your own background, and position Start on the floor. Sele
 Import a self-contained GLB, FBX or OBJ in Models. In Field choose + NPC and select the NPC to edit its name, model, dialogue and embedded animation. Choose Draw walking route, click waypoints on the field, then choose Finish route. The route returns to the starting point. Adjust speed, undo points or clear the route. Dialogue appears when the player approaches and interacts. Event commands can add more actions. Save the project to keep the NPC and its imported model.
 
 In Studio playtests, animated NPC models are composited over the background. NPC routes stop at walls or the walkable area. Routes do not automatically avoid obstacles and are not native game scripts. These NPCs do not appear in the PC port. Models, animation clips and dialogue in your projects are supplied by you.
+
+## Create reusable enemies
+
+Import a model in Models. In Enemies create a reusable definition and select its model, animation, maximum HP and drop. Add, reorder or remove battle actions. An action runs after a player turn when the enemy's remaining HP is at or below its threshold. The script loops. Attack uses attack power minus the player's best armor. Heal restores enemy HP up to its maximum. Wait and Message consume a turn.
+
+In Field add an Enemy marker and select the definition. Several markers in different rooms can use the same enemy. Existing projects with room-specific enemy stats keep those stats. Save as reusable enemy converts a room enemy to a definition. Each marker remains a separate encounter. These definitions and battle scripts run in Studio campaigns. They do not alter native PC-port battles or create native enemy packs.

@@ -21,7 +21,7 @@ for osname,sha in [('win32','4478410a35a8399b7745085096695a37877f176755182a71e27
         folder='ExpansionStudio/resources/app/'
         for name in ['desktop.cjs','bridge.cjs','preload.cjs','ExpansionStudio.html']:
             out.write(base/name,folder+name)
-        out.writestr(folder+'package.json',json.dumps(dict(name='expansion-studio',version='0.7.0',main='desktop.cjs')))
+        out.writestr(folder+'package.json',json.dumps(dict(name='expansion-studio',version='0.8.0',main='desktop.cjs')))
         out.write(base/'README.md','ExpansionStudio/START-HERE.md')
         script='Start-Live.cmd' if osname=='win32' else 'Start-Live.sh'
         out.write(base/script,'ExpansionStudio/'+script)

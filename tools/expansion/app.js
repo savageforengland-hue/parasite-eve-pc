@@ -51,6 +51,7 @@ function fresh() {
     rooms: [a],
     start: a.id,
     models: [],
+    enemies: [],
     sounds: [],
     calls: [],
     items: [],
@@ -78,6 +79,7 @@ let p = packed || fresh(),
   cleanup = [],
   msgTimer,
   dirty = false;
+p.enemies ??= [];
 const $ = (tag, parent, txt, cls) => {
   let n = document.createElement(tag);
   if (txt != null) n.textContent = txt;
@@ -229,6 +231,7 @@ function edit(f) {
   render();
 }
 function load(data) {
+  data.enemies ??= [];
   let current = r.id,
     who = obj?.id;
   p = data;
@@ -315,12 +318,34 @@ function issues() {
   );
   for (let o of p.rooms.flatMap((room) => room.objects)) {
     if (o.kind === "Item") supply.add(o.name);
-    if (o.kind === "Enemy" && o.reward) supply.add(o.reward);
+    if (
+      o.kind === "Enemy" &&
+      (p.enemies.find((e) => e.id === o.enemyId)?.reward || o.reward)
+    )
+      supply.add(p.enemies.find((e) => e.id === o.enemyId)?.reward || o.reward);
     for (let e of o.events)
       if (["Give", "Flag"].includes(e.op)) supply.add(e.value);
   }
   if (!p.rooms.some((x) => x.id === p.start))
     errors.push("Choose a starting room.");
+  for (const enemy of p.enemies) {
+    if (enemy.model && !p.models.some((m) => m.id === enemy.model))
+      errors.push(enemy.name + " • Missing enemy model");
+    if (!Number.isFinite(enemy.hp) || enemy.hp < 1 || enemy.hp > 1000000)
+      errors.push(enemy.name + " • Invalid health");
+    if (
+      enemy.script.some(
+        (a) =>
+          !Number.isFinite(a.value) ||
+          a.value < 0 ||
+          a.value > 1000000 ||
+          !Number.isFinite(a.below) ||
+          a.below < 1 ||
+          a.below > 100,
+      )
+    )
+      errors.push(enemy.name + " • Invalid battle script");
+  }
   for (let a of p.rooms) {
     if (a.music && !p.sounds.some((x) => x.id === a.music))
       errors.push(a.name + " • Missing ambience");
@@ -332,7 +357,13 @@ function issues() {
         errors.push(where + "Invalid wall size");
       if (o.kind === "NPC" && o.route?.some((q) => blocked(a, q.x, q.y)))
         errors.push(where + "Route point is blocked");
-      if (o.kind === "Enemy" && o.hp <= 0)
+      if (
+        o.kind === "Enemy" &&
+        o.enemyId &&
+        !p.enemies.some((e) => e.id === o.enemyId)
+      )
+        errors.push(where + "Missing enemy definition");
+      if (o.kind === "Enemy" && !o.enemyId && o.hp <= 0)
         errors.push(where + "Invalid enemy HP");
       for (let e of o.events) {
         if (e.op === "Require" && !supply.has(e.value))
@@ -431,6 +462,38 @@ function verify(v) {
       ))
   )
     throw Error("Invalid dialogue edits");
+  if (
+    v.enemies != null &&
+    (!Array.isArray(v.enemies) || v.enemies.length > 500)
+  )
+    throw Error("Invalid enemy library");
+  for (const enemy of v.enemies || []) {
+    if (
+      typeof enemy.model !== "string" ||
+      !Number.isFinite(enemy.hp) ||
+      enemy.hp < 1 ||
+      enemy.hp > 1000000 ||
+      typeof enemy.reward !== "string" ||
+      !Number.isInteger(enemy.npcClip) ||
+      enemy.npcClip < 0 ||
+      enemy.npcClip > 10000 ||
+      !Array.isArray(enemy.script) ||
+      enemy.script.length > 100 ||
+      enemy.script.some(
+        (a) =>
+          !a ||
+          !["Attack", "Heal", "Wait", "Message"].includes(a.op) ||
+          typeof a.name !== "string" ||
+          !Number.isFinite(a.value) ||
+          a.value < 0 ||
+          a.value > 1000000 ||
+          !Number.isFinite(a.below) ||
+          a.below < 1 ||
+          a.below > 100,
+      )
+    )
+      throw Error("Invalid enemy definition");
+  }
   let ids = new Set();
   for (let room of v.rooms) {
     if (
@@ -489,6 +552,7 @@ function verify(v) {
   for (let a of [
     v.rooms,
     v.models,
+    ...(v.enemies ? [v.enemies] : []),
     v.items,
     v.sounds,
     v.calls,
@@ -578,7 +642,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.7");
+  $("i", panel, "EXPANSION STUDIO   /   0.8");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -848,6 +912,7 @@ function render() {
       "Events",
       "Campaign",
       "Models",
+      "Enemies",
       "Music",
       "Sounds",
       "Equipment",
@@ -891,6 +956,7 @@ function render() {
       card,
     });
   if (tab === "Disc scenes") return libraryScenes(left, mid, right);
+  if (tab === "Enemies") return enemyLibrary(left, mid, right);
   if (tab === "Live scene")
     return liveScene({
       left,
@@ -1164,7 +1230,7 @@ async function loadNpcAsset(asset) {
     };
   throw Error("Use a GLB, FBX or OBJ model.");
 }
-async function npcClipOptions(parent, asset, npc) {
+async function npcClipOptions(parent, asset, npc, title = "NPC animation") {
   const note = hint(parent, "Loading model animations…");
   try {
     const { root, clips } = await loadNpcAsset(asset);
@@ -1180,7 +1246,7 @@ async function npcClipOptions(parent, asset, npc) {
     if (clips.length) {
       const input = field(
         parent,
-        "NPC animation",
+        title,
         npc,
         "npcClip",
         clips.map((clip, i) => ({
@@ -1199,7 +1265,14 @@ async function npcClipOptions(parent, asset, npc) {
 function initNpcImages(room, repaint) {
   let closed = false;
   const renderers = [];
-  const npcs = room.objects.filter((o) => o.kind === "NPC" && o.model);
+  const npcs = room.objects.flatMap((o) => {
+    if (o.kind === "NPC" && o.model) return [o];
+    if (o.kind === "Enemy") {
+      const enemy = p.enemies.find((e) => e.id === o.enemyId);
+      if (enemy?.model) return [{ ...enemy, id: o.id, kind: o.kind }];
+    }
+    return [];
+  });
   for (const npc of npcs) {
     const asset = p.models.find((m) => m.id === npc.model);
     if (!asset) continue;
@@ -1418,7 +1491,7 @@ function draw(n, a) {
       g.translate(o.x, o.y);
       g.fillStyle = c;
       g.strokeStyle = c;
-      if (o.kind === "NPC" && npcImages.get(o.id)?.ready) {
+      if (["NPC", "Enemy"].includes(o.kind) && npcImages.get(o.id)?.ready) {
         const image = npcImages.get(o.id).renderer.domElement;
         g.drawImage(image, -44, -100, 88, 110);
       } else if (o.kind === "Wall") {
@@ -1729,9 +1802,41 @@ function fieldView(mid, right) {
     field(right, "Depth", obj, "h");
   } else {
     if (obj.kind === "Enemy") {
-      field(right, "Health", obj, "hp");
-      field(right, "Attack", obj, "damage");
-      field(right, "Drop item", obj, "reward");
+      obj.enemyId ??= "";
+      field(right, "Enemy definition", obj, "enemyId", none(p.enemies));
+      if (obj.enemyId) {
+        btn(right, "Edit enemy definition", () => {
+          selected.Enemies = obj.enemyId;
+          tab = "Enemies";
+          render();
+        });
+        hint(
+          right,
+          "This enemy definition can be shared by several room encounters.",
+        );
+      } else {
+        field(right, "Health", obj, "hp");
+        field(right, "Attack", obj, "damage");
+        field(right, "Drop item", obj, "reward");
+        btn(right, "Save as reusable enemy", () =>
+          edit(() => {
+            const enemy = {
+              id: id(),
+              name: obj.name,
+              model: obj.model || "",
+              npcClip: 0,
+              hp: obj.hp,
+              reward: obj.reward || "",
+              script: [
+                { op: "Attack", name: "Attack", value: obj.damage, below: 100 },
+              ],
+            };
+            p.enemies.push(enemy);
+            obj.enemyId = enemy.id;
+            selected.Enemies = enemy.id;
+          }),
+        );
+      }
     }
     if (obj.kind === "Event") {
       obj.enter ??= false;
@@ -1785,7 +1890,8 @@ function fieldView(mid, right) {
         right,
         "Models and walking routes appear in Studio playtests. They do not add NPCs to the native PC game.",
       );
-    } else field(right, "Portrait model", obj, "model", none(p.models));
+    } else if (obj.kind !== "Enemy" || !obj.enemyId)
+      field(right, "Portrait model", obj, "model", none(p.models));
     btn(right, "Edit events (" + obj.events.length + ")", () => {
       tab = "Events";
       render();
@@ -1873,6 +1979,172 @@ function events(mid, right) {
     );
   btn(right, "▶ Test room", () => start(r.id), "primary");
 }
+function enemyLibrary(left, mid, right) {
+  h(left, "Enemy library");
+  btn(
+    left,
+    "＋ New enemy",
+    () =>
+      edit(() => {
+        const enemy = {
+          id: id(),
+          name: "New enemy",
+          model: "",
+          npcClip: 0,
+          hp: 30,
+          reward: "",
+          script: [{ op: "Attack", name: "Attack", value: 5, below: 100 }],
+        };
+        p.enemies.push(enemy);
+        selected.Enemies = enemy.id;
+      }),
+    "primary",
+  );
+  const enemy =
+    p.enemies.find((x) => x.id === selected.Enemies) || p.enemies[0];
+  for (const e of p.enemies)
+    btn(
+      left,
+      e.name,
+      () => {
+        selected.Enemies = e.id;
+        render();
+      },
+      e === enemy ? "active" : "",
+    );
+  if (!enemy) {
+    $("h2", mid, "Enemy library");
+    hint(
+      mid,
+      "Create an enemy and assign a model. Place the same enemy in any room.",
+    );
+    return;
+  }
+  $("h2", mid, enemy.name);
+  const model = p.models.find((m) => m.id === enemy.model);
+  if (model) {
+    const viewer = card(mid);
+    viewer.setAttribute("aria-label", "Enemy model viewer");
+    modelView(viewer, null, { ...model, clip: enemy.npcClip }, true);
+  } else
+    hint(
+      mid,
+      "Import a self-contained model in Models, then select it here to view and animate it.",
+    );
+  h(right, "Enemy settings");
+  field(right, "Enemy name", enemy, "name");
+  const modelChoice = field(
+    right,
+    "Enemy model",
+    enemy,
+    "model",
+    none(p.models),
+  );
+  modelChoice.onchange = () => {
+    mark();
+    enemy.model = modelChoice.value;
+    enemy.npcClip = 0;
+    render();
+  };
+  if (model) npcClipOptions(right, model, enemy, "Enemy animation");
+  const bounded = (parent, label, record, key, min, max) => {
+    const input = field(parent, label, record, key);
+    input.min = String(min);
+    input.max = String(max);
+    input.onchange = () => {
+      const value = Number(input.value);
+      if (!Number.isFinite(value) || value < min || value > max) {
+        input.value = record[key];
+        return tip(label + " must be between " + min + " and " + max + ".");
+      }
+      mark();
+      record[key] = value;
+      render();
+    };
+    return input;
+  };
+  bounded(right, "Maximum HP", enemy, "hp", 1, 1000000);
+  field(right, "Drop item", enemy, "reward");
+  hint(
+    right,
+    "Choose this enemy from a room marker to use the same definition in that encounter.",
+  );
+  btn(right, "Duplicate enemy", () =>
+    edit(() => {
+      const copy = structuredClone(enemy);
+      copy.id = id();
+      copy.name += " copy";
+      p.enemies.push(copy);
+      selected.Enemies = copy.id;
+    }),
+  );
+  btn(
+    right,
+    "Delete enemy",
+    () => {
+      if (
+        p.rooms.some((a) =>
+          a.objects.some((o) => o.kind === "Enemy" && o.enemyId === enemy.id),
+        )
+      )
+        return tip(
+          "Remove this enemy from its room encounters before deleting it.",
+        );
+      edit(() => {
+        p.enemies.splice(p.enemies.indexOf(enemy), 1);
+        selected.Enemies = "";
+      });
+    },
+    "danger",
+  );
+  h(mid, "Battle script");
+  hint(
+    mid,
+    "After each player turn, the next eligible action runs. Actions repeat from the top. HP threshold limits when an action can run.",
+  );
+  const script = enemy.script;
+  for (let i = 0; i < script.length; i++) {
+    const action = script[i],
+      box = card(mid),
+      line = row(box);
+    $("strong", line, i + 1 + " · " + action.op, "grow");
+    btn(line, "↑", () =>
+      edit(() => script.splice(i - 1, 0, ...script.splice(i, 1))),
+    ).disabled = i === 0;
+    btn(line, "↓", () =>
+      edit(() => script.splice(i + 1, 0, ...script.splice(i, 1))),
+    ).disabled = i === script.length - 1;
+    btn(line, "Remove", () => edit(() => script.splice(i, 1)));
+    field(box, "Action", action, "op", ["Attack", "Heal", "Wait", "Message"]);
+    field(
+      box,
+      action.op === "Message" ? "Message" : "Action name",
+      action,
+      "name",
+    );
+    if (action.op === "Attack" || action.op === "Heal") {
+      bounded(
+        box,
+        action.op === "Attack" ? "Attack power" : "Healing",
+        action,
+        "value",
+        0,
+        1000000,
+      );
+    }
+    bounded(box, "At or below HP %", action, "below", 1, 100);
+  }
+  btn(mid, "＋ Add battle action", () =>
+    edit(() =>
+      script.push({ op: "Attack", name: "Attack", value: 5, below: 100 }),
+    ),
+  );
+  hint(
+    mid,
+    "Battle scripts and enemy placements run in Studio playtests. Native PC-port enemy import requires its separate enemy pack format.",
+  );
+}
+
 function library(left, mid, right) {
   let key = {
       Models: "models",
@@ -2534,7 +2806,16 @@ function playView() {
     if (busy) return;
     busy = true;
     keys.clear();
-    let model = p.models.find((m) => m.id === o.model);
+    const enemyDef =
+      o.kind === "Enemy" ? p.enemies.find((e) => e.id === o.enemyId) : null;
+    if (o.kind === "Enemy" && o.enemyId && !enemyDef) {
+      await prompt("This encounter refers to a missing enemy definition.", [
+        "Back",
+      ]);
+      return idle();
+    }
+    const characterModel = enemyDef ? enemyDef.model : o.model;
+    let model = p.models.find((m) => m.id === characterModel);
     if (model) {
       let preview = card(mid);
       preview.style.maxWidth = "300px";
@@ -2542,7 +2823,7 @@ function playView() {
       modelView(
         preview,
         null,
-        { ...model, clip: o.npcClip ?? model.clip },
+        { ...model, clip: enemyDef?.npcClip ?? o.npcClip ?? model.clip },
         true,
       );
       portrait = preview;
@@ -2633,12 +2914,15 @@ function playView() {
             0,
             ...p.items.filter((i) => i.type === t).map((i) => i.power),
           ),
-        hp = o.hp;
+        hp = enemyDef?.hp ?? o.hp,
+        maxHp = hp,
+        turn = 0;
+      const script = enemyDef?.script || [];
       while (hp > 0) {
         let med = p.items.find(
             (i) => i.type === "Medicine" && state.bag.has(i.name),
           ),
-          choice = await prompt(o.name + " · HP " + hp, [
+          choice = await prompt((enemyDef?.name || o.name) + " · HP " + hp, [
             "Attack",
             ...(state.energy && power("Ability") ? ["Ability"] : []),
             ...(med ? ["Heal"] : []),
@@ -2652,13 +2936,43 @@ function playView() {
           hp -= power("Ability");
           state.energy--;
         } else hp -= Math.max(1, power("Weapon"));
-        if (hp > 0) state.hp -= Math.max(1, o.damage - power("Armor"));
+        if (hp > 0) {
+          let action = null;
+          for (let tries = 0; tries < script.length; tries++) {
+            const next = script[turn++ % script.length];
+            if ((hp / maxHp) * 100 <= next.below) {
+              action = next;
+              break;
+            }
+          }
+          if (!enemyDef) state.hp -= Math.max(1, o.damage - power("Armor"));
+          else if (action?.op === "Attack") {
+            state.hp -= Math.max(0, action.value - power("Armor"));
+            await prompt(
+              (action.name || "Attack") +
+                " · " +
+                Math.max(0, action.value - power("Armor")) +
+                " damage",
+              ["Continue"],
+            );
+          } else if (action?.op === "Heal") {
+            hp = Math.min(maxHp, hp + action.value);
+            await prompt(
+              (action.name || "Heals") + " · " + action.value + " HP",
+              ["Continue"],
+            );
+          } else if (action?.op === "Message")
+            await prompt(action.name || "…", ["Continue"]);
+          else if (action?.op === "Wait")
+            await prompt(action.name || "The enemy waits.", ["Continue"]);
+        }
         status();
         if (state.hp <= 0) return prompt("Defeated", []);
       }
       state.done.add(o.id);
-      if (o.reward) state.bag.add(o.reward);
-      await prompt("Won" + (o.reward ? " · Received " + o.reward : ""), [
+      const reward = enemyDef?.reward ?? o.reward;
+      if (reward) state.bag.add(reward);
+      await prompt("Won" + (reward ? " · Received " + reward : ""), [
         "Continue",
       ]);
     }
