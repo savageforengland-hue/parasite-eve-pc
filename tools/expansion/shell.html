@@ -224,6 +224,46 @@
       dialog{color:#e3ecef;background:#191e24;border:1px solid #475461;border-radius:12px;width:min(600px,90vw);max-height:75vh;overflow:auto;padding:22px}dialog::backdrop{background:#080c11bf}dialog .grow{overflow-wrap:anywhere}#draftStatus{color:#9ebbad}
       .gate{max-width:620px;margin:14vh auto;background:#1c232b;border:1px solid #38474f;border-radius:16px;padding:40px}.gate h1{font-size:32px;letter-spacing:-1px}.gate i{letter-spacing:2px;font-size:12px}.gate .primary{padding:12px 22px;margin:12px 0}.maplist{max-height:60vh;overflow:auto}.maplist button{width:100%;margin-top:6px;text-align:left}
       .dialogue-list{max-height:calc(100vh - 300px);overflow:auto;padding-right:8px}.dialogue-list textarea{width:100%;margin:8px 0;font:15px/1.5 system-ui;resize:vertical}.dialogue-list summary{cursor:pointer;color:#96afbf;font-size:12px}.dialogue-list .changed{border-color:#79daba}.speech{background:#0e1d2a;border:2px solid #9bacbf;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;min-height:110px;border-radius:6px}
+
+      /* A restrained archival workbench, inspired by the game's late-90s city setting. */
+      :root { color-scheme: dark; --ink:#ddd9d0; --muted:#a9aaa4; --edge:#45433f; --panel:#20201f; --red:#c66857; --paper:#e1d1b6; }
+      body { color:var(--ink); background:#141515; font:14px/1.5 "Segoe UI",sans-serif; }
+      header { background:#22211f; border-bottom:3px solid #8d463d; padding:12px 20px; gap:7px; }
+      header strong { font:700 17px/1.1 Georgia,serif; letter-spacing:.3px; color:#eee6d8; padding-left:11px; border-left:3px solid #c66857; }
+      header i { color:#c7b69b; font-size:12px; padding-left:10px; }
+      #draftStatus { color:#aaa69c; font-size:11px; }
+      nav { background:#181918; border-color:#3b3935; gap:1px; padding:0 15px; }
+      nav button { border:0; border-radius:0; border-bottom:2px solid transparent; color:#bdbdb7; padding:13px 11px 11px; font-size:12px; }
+      nav button:hover, nav button.active { background:#262422; border-color:#cf7563; color:#f3e6d7; }
+      button,input,select,textarea { background:#292a28; border:1px solid #4a4a45; border-radius:2px; color:#e8e4dc; padding:8px 10px; }
+      button { font-weight:600; }
+      button:hover,button.active { background:#3a2d2a; border-color:#bd7668; color:#f7ddd1; }
+      button.primary { background:#bd6456; border-color:#bd6456; color:#fff8ed; }
+      button.primary:hover { background:#d27a69; color:#1c1715; }
+      button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px solid #efbd80; outline-offset:2px; }
+      main { grid-template-columns:220px minmax(0,1fr) 300px; }
+      aside { background:#20211f; border-color:#41403b; padding:18px; }
+      aside:last-child { border-color:#41403b; }
+      article { background:#171817; padding:24px; }
+      h2 { font:normal 25px/1.15 Georgia,serif; color:#f2e9da; letter-spacing:.1px; }
+      h3 { color:#c68a7c; font:700 10px/1.3 "Segoe UI",sans-serif; letter-spacing:1.6px; margin:21px 0 10px; }
+      label,small,p { color:#bdbdb4; }
+      i { color:#dfae91; }
+      .card { background:#222321; border:1px solid #44433e; border-radius:2px; padding:15px; }
+      .card.changed,.dialogue-list .changed { border-left:3px solid #c66857; border-color:#a76053; }
+      .dialogue-list textarea { background:#181a19; border-color:#55534c; font:15px/1.55 "Segoe UI",sans-serif; }
+      .dialogue-list summary { color:#ccb59c; }
+      .speech { background:#171b1c; color:#ede6d9; border:1px solid #9b9385; border-left:3px solid #c47462; border-radius:0; padding:18px; }
+      .maplist button { border:0; border-left:2px solid transparent; border-bottom:1px solid #393a36; background:transparent; border-radius:0; margin:0; padding:8px; }
+      .maplist button.active,.maplist button:hover { border-left-color:#d47d69; background:#3a2d2a; }
+      canvas { border-radius:2px; }
+      .gate { background:#22221f; border:1px solid #544a42; border-top:4px solid #b35c4e; border-radius:2px; box-shadow:0 18px 60px #0008; }
+      .gate h1 { font:normal 38px/1.05 Georgia,serif; letter-spacing:0; }
+      .gate i { color:#d18a78; }
+      dialog { background:#242421; border:1px solid #64574b; border-radius:2px; }
+      #note { background:#e8d6bb; color:#28201b; border-radius:2px; }
+      @media(max-width:940px) { main { grid-template-columns:175px minmax(0,1fr); } }
+      @media(max-width:620px) { main { display:block; } }
     </style>
   </head>
   <body>

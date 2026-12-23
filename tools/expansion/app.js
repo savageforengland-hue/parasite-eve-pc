@@ -538,7 +538,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.4");
+  $("i", panel, "EXPANSION STUDIO   /   0.5");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -761,7 +761,7 @@ function render() {
     return;
   }
   let bar = $("header", app);
-  $("strong", bar, "◈  Expansion Studio");
+  $("strong", bar, "EXPANSION STUDIO");
   $("i", bar, p.title, "grow");
   $("small", bar, draftMessage).id = "draftStatus";
   btn(bar, "New", async () => {

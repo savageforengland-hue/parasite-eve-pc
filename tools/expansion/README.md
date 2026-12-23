@@ -1,4 +1,4 @@
-# Expansion Studio 0.4 • Offline desktop preview
+# Expansion Studio 0.5 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
