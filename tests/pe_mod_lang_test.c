@@ -241,6 +241,17 @@ int main(int argc, char **argv) {
         assert(pe_lang_pack_table(&pack, 16, 3)[0] == 0x15 && !pe_lang_pack_table(&pack, 24, 2));
         pe_lang_pack_free(&pack);
     }
+    {
+        Entry scoped[] = {{"room/12345678/001/002", "\x15"}, {"bank/12345678","M001"}, {"dlg/M001/002","\x13"}};
+        PeLangPack sample;
+        size_t length;
+        unsigned char *bytes = make_pack(scoped, 3, &length);
+        assert(!pe_lang_pack_parse(&sample, bytes, length));
+        assert(pe_lang_room_page(&sample, 0x12345678u, 2, 1)[0] == 0x15);
+        assert(pe_lang_room_page(&sample, 0x12345678u, 2, 2)[0] == 0x13);
+        assert(!pe_lang_room_page(&sample, 0x12345678u, 3, 1));
+        pe_lang_pack_free(&sample);
+    }
     unsigned char *good = make_pack(entries, 6, &size);
     PeLangPack pack;
     assert(!pe_lang_pack_parse(&pack, copy_of(good, size), size));

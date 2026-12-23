@@ -4,6 +4,7 @@ const { randomUUID } = require("node:crypto");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function command(action, args = []) {
   const integer = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+  if (action === "dialogue") return "ui-state";
   if (action === "inspect") return "room\nactors";
   if (action === "warp" && integer(args[0], 1, 437)) return "warp " + args[0];
   if (

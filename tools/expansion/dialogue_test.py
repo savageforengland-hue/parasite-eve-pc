@@ -35,6 +35,28 @@ def run(p, image, output):
     p.locator('article select').select_option('edited')
     click("Restore")
     assert page.input_value()==old
+    p.locator('article select').select_option('room')
+    page.fill("{name}: Shared.")
+    scope=p.get_by_label("Edit scope")
+    scope.select_option("local")
+    assert page.input_value()=="{name}: Shared."
+    page.fill("{name}: Local.")
+    with p.expect_download() as d:click("Save .pelang")
+    d.value.save_as(output/'scoped.pelang')
+    scope.select_option("shared")
+    assert page.input_value()=="{name}: Shared."
+    scope.select_option("local")
+    assert page.input_value()=="{name}: Local."
+    p.locator('article select').select_option("edited")
+    click("Restore")
+    assert page.input_value()=="{name}: Shared."
+    # Simulate the host's last eight text-box IDs. Unknown pages must be ignored.
+    if p.evaluate("typeof window.sceneControls !== 'undefined'"):
+        click("Read recent dialogue")
+        p.wait_for_function("document.querySelector('article select').value === 'seen'")
+        assert p.locator('article textarea').count()==2
+        assert p.locator('article textarea').first.get_attribute("aria-label")=="M001 page 62"
+        assert p.locator('article textarea').first.input_value()=="{name}: Shared."
     assert not errors,errors
     print("Dialogue, controls, undo, redo, restore, shared bank and ZIP passed")
 if __name__=='__main__':
@@ -42,5 +64,10 @@ if __name__=='__main__':
         browser=pw.chromium.launch(executable_path="/usr/bin/chromium",args=["--no-sandbox"])
         p=browser.new_page(viewport={'width':1500,'height':945})
         p.route("http://localhost/**",lambda route:route.fulfill(path=Path("ExpansionStudio.html"),content_type="text/html"))
+        p.add_init_script("""window.sceneControls={request:async action=>{
+            if(action!=="dialogue")throw Error("Unexpected live request")
+            const recent_pages=[63,62,999,62].map(page=>({page,map:1,text:"do not copy"}))
+            return {lines:["ok ui-state "+JSON.stringify({recent_pages})]}
+        }}""")
         p.goto("http://localhost/editor")
         run(p,sys.argv[1],Path(sys.argv[3] if len(sys.argv)>3 else tmp))

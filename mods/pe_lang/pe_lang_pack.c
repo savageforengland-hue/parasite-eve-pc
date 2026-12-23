@@ -429,3 +429,15 @@ const unsigned char *pe_lang_pack_page(const PeLangPack *pack, uint32_t bank_crc
     snprintf(key, sizeof key, "dlg/%s/%03u", name, page);
     return pe_lang_pack_find(pack, key);
 }
+
+/* Studio overrides are scoped by bank, room and page. Fall back to the
+ * shared translation, then let the game read the disc as usual. */
+const unsigned char *pe_lang_room_page(const PeLangPack *pack, uint32_t bank_crc, unsigned page, int room) {
+    if (room > 0 && room <= 999 && page <= 255) {
+        char key[32];
+        snprintf(key, sizeof key, "room/%08x/%03d/%03u", (unsigned)bank_crc, room, page);
+        const unsigned char *text = pe_lang_pack_find(pack, key);
+        if (text) return text;
+    }
+    return pe_lang_pack_page(pack, bank_crc, page);
+}

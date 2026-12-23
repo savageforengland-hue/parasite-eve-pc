@@ -228,9 +228,45 @@ static int aya_winding(const Aya *a, const double (*tab)[3]) {
 
 typedef struct { int part; int16_t v[3]; double p[3], nsum[3]; int index; } VKey;
 
+/* Constrain shoe overhang in the native foot's convex hull. A supporting
+ * plane in any pose bounds the sole, including a tilted heel or toe.
+ * Start at the closest vertex, then minimize distance along hull chords. */
+static void fit_contact(const Aya *a, int bone, V3 w) {
+    int start = a->md.ptab[bone].vs, end = start + a->md.ptab[bone].vc;
+    V3 p = {0}, d, step;
+    double best = -1;
+    for (int i = start; i < end; ++i) {
+        if (!a->wvalid[i]) continue;
+        vsub(w, a->world[i], d);
+        double sq = vdot(d,d);
+        if (best < 0 || sq < best) best = sq, memcpy(p, a->world[i], sizeof p);
+    }
+    if (best < 0) return;
+    for (int k = 0; k < 32; ++k) {
+        double gain = 0;
+        vsub(w, p, d);
+        if (vdot(d,d) <= 1) return;
+        for (int i = start; i < end; ++i) {
+            V3 edge;
+            if (!a->wvalid[i]) continue;
+            vsub(a->world[i], p, edge);
+            double g = vdot(edge,d);
+            if (g > gain) gain = g, memcpy(step, edge, sizeof step);
+        }
+        if (gain < 0.01) break;
+        double t = gain / vdot(step,step);
+        for (int c = 0; c < 3; ++c) p[c] += (t > 1 ? 1 : t) * step[c];
+    }
+    /* Allow a small margin for the custom silhouette. */
+    vsub(w, p, d);
+    double length = vnorm(d);
+    if (length > 3) for (int c = 0; c < 3; ++c) w[c] = p[c] + 3 * d[c] / length;
+}
+
 static int build_model(const Aya *a, const Fit *fit, const Face *fs, int nf, const int *face_pal,
                        const double (*tab)[3], PeImpBuf *out, PeSkinOut *info) {
     const PeImpMd *md = &a->md;
+    const int custom = fit->bind && fit->rig->name && !strcmp(fit->rig->name, "custom/person");
     int votes = 0;
     for (int i = 0; i < nf; i++) {
         long long n[3];
@@ -259,7 +295,20 @@ static int build_model(const Aya *a, const Fit *fit, const Face *fs, int nf, con
                 memcpy(keys[k].v, fs[i].f->v[j], sizeof keys[k].v);
                 V3 w, t;
                 pe1_fit_vertex(fit, pl, fs[i].f->v[j], w);
+                if (custom && (bone == pe1_leg_bone(0, LEG_FOOT) || bone == pe1_leg_bone(1, LEG_FOOT)))
+                    fit_contact(a, bone, w);
                 vsub(w, a->pos[bone], t);
+                /* Ease the collar seam toward the rotating head pivot. The
+                 * correction fades out before reaching the upper head. */
+                if (custom && bone == pe1_bone(PE_JOINT_HEAD)) {
+                    V3 neck;
+                    vsub(a->pos[bone], a->pos[pe1_bone(PE_JOINT_CHEST)], neck);
+                    double radius = 0.5 * vnorm(neck), distance = vnorm(t);
+                    if (distance < radius) {
+                        double fade = 1 - distance / radius;
+                        for (int c = 0; c < 3; ++c) t[c] *= 1 - 0.75 * fade;
+                    }
+                }
                 pe_imp_mv(Rt, t, keys[k].p);
                 keys[k].nsum[0] = keys[k].nsum[1] = keys[k].nsum[2] = 0;
                 if (bone != pl->bone) info->bound++;

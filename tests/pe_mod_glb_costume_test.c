@@ -87,7 +87,7 @@ static int load(const char *folder, const char *file, PeImpBuf *o) {
     return 0;
 }
 
-static void measure(const char *folder, const PeImpBuf *aya) {
+static void measure(const char *folder, const PeImpBuf *aya, int fixture) {
     PeImpBuf skin;
     Pe1FitCheck c;
     char why[300] = "";
@@ -98,7 +98,7 @@ static void measure(const char *folder, const PeImpBuf *aya) {
         static const char *const v[3] = {"pass", "warn", "refuse"};
         printf("  in %d poses: joints open %.2f%%, feet off %.2f%%, hands off %.2f%%, wider by %.2f%%: %s %s\n", c.poses, 100 * c.gap,
                100 * c.feet, 100 * c.hands, 100 * c.width, v[c.verdict], c.why);
-        CHECK(c.verdict != PE1_FIT_REFUSE);
+        CHECK(fixture ? c.verdict == PE1_FIT_PASS : c.verdict != PE1_FIT_REFUSE);
     }
     pe_imp_buf_free(&skin);
 }
@@ -204,7 +204,7 @@ int main(void) {
     printf("first run: %d read, built %d (%s), failed %d %s\n", j.discs_read, j.built, j.built_names, j.failed, j.problem);
     CHECK(j.discs_read == 1 && j.built == 1 && !j.failed && !j.missing && strstr(j.games, "Custom models"));
     if (j.built == 1) {
-        measure(folder, &aya);
+        measure(folder, &aya, 1);
         colours(folder);
         PeImpBuf t;
         CHECK(!load(folder, "character.json", &t) && strstr((char *)t.b, "Made Up (CUSTOM, own proportions)") && strstr((char *)t.b, "\"Custom\""));
@@ -240,7 +240,7 @@ int main(void) {
     pe_import_job_run(&j);
     printf("third run: %d read, built %d (%s), failed %d: %s\n", j.discs_read, j.built, j.built_names, j.failed, j.problem);
     CHECK(j.discs_read == 2 && j.built == 1 && j.failed == 2 && strstr(j.problem, "Heavy") && strstr(j.problem, "needs fewer"));
-    measure(folder, &aya);
+    measure(folder, &aya, 1);
     colours(folder);
     CHECK(s_seen_pages > 1);                      /* or the palettes of several pages went untested */
     remove(path);                                  /* taken out again: no longer anyone's problem */
@@ -258,7 +258,7 @@ int main(void) {
         pe_import_job_run(&j);
         printf("your own: built %d (%s), %s\n", j.built, j.built_names, j.problem);
         snprintf(folder, sizeof folder, "%s/custom-local/characters/your_own_own.custom", j.packs);
-        if (j.built) measure(folder, &aya);
+        if (j.built) measure(folder, &aya, 0);
     }
     pe_imp_buf_free(&aya);
     puts(s_fail ? "FAILED" : "custom model to costume: ok");

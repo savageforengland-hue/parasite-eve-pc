@@ -90,7 +90,7 @@ static int on_text_page(void *ctx, void *user) {
         s_bank_known = size != 0;
         s_bank_crc = s_bank_known ? pe_lang_crc32(box->bank, size) : 0;
     }
-    if (s_bank_known && (text = pe_lang_pack_page(active_pack(), s_bank_crc, box->page)))
+    if (s_bank_known && (text = pe_lang_room_page(active_pack(), s_bank_crc, box->page, pe_room_number())))
         *box->message = (unsigned char *)text;
     return 0;
 }

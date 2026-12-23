@@ -153,13 +153,25 @@ export function compile(edits, discs) {
   for (let disc of discs.values())
     for (let [crc, bank] of disc.banks) banks.set(crc, bank);
   for (let [key, text] of Object.entries(edits || {})) {
-    let [crc, id] = key.split("/"),
+    let [crc, id, roomId] = key.split("/"),
       bank = banks.get(crc),
       page = bank?.pages.get(+id);
-    if (!page || page.key !== key)
+    if (
+      !page ||
+      (roomId === undefined
+        ? page.key !== key
+        : !/^\d{3}$/.test(roomId) ||
+          !+roomId ||
+          !bank.rooms.includes(+roomId) ||
+          page.key + "/" + roomId !== key)
+    )
       throw Error("Mount the original disc for dialogue " + key);
     try {
       let { bytes } = encode(page, text);
+      if (roomId) {
+        entries.set("room/" + crc + "/" + roomId + "/" + id, bytes);
+        continue;
+      }
       entries.set("bank/" + crc, utf(bank.name));
       entries.set("dlg/" + bank.name + "/" + id, bytes);
     } catch (e) {
@@ -193,6 +205,36 @@ export function compile(edits, discs) {
   return bytes;
 }
 
+// The debug channel reports the latest eight boxes. Keep IDs in memory for
+// this mounted disc only. Never copy text from the running game into a draft.
+const observations = new WeakMap();
+export function readRecent(disc, reply) {
+  if (!reply?.startsWith("ok ui-state "))
+    throw Error("Update the PC port to read recent dialogue.");
+  const rows = JSON.parse(reply.slice(12)).recent_pages;
+  if (!Array.isArray(rows)) throw Error("Missing dialogue history.");
+  const seen = observations.get(disc) ?? new Map();
+  let last;
+  for (const { map, page } of rows.slice(-8)) {
+    if (
+      !Number.isInteger(map) ||
+      map < 1 ||
+      !Number.isInteger(page) ||
+      !disc.dialogue.get(map)?.bank.pages.has(page)
+    )
+      continue;
+    const ids = seen.get(map) ?? new Set();
+    ids.delete(page);
+    ids.add(page);
+    seen.set(map, ids);
+    last = map;
+  }
+  if (!last)
+    throw Error("Open a dialogue box in the game on the mounted disc first.");
+  observations.set(disc, seen);
+  return last;
+}
+
 export function dialogueEditor({
   disc,
   map,
@@ -220,6 +262,30 @@ export function dialogueEditor({
       ? "City map"
       : disc.rooms.find((x) => x.map === id)?.label || "M" + number(id);
   h(left, "Room dialogue");
+  const observed = observations.get(disc);
+  const played = observed?.get(map) ?? new Set();
+  if (window.sceneControls) {
+    const read = btn(left, "Read recent dialogue", async () => {
+      read.disabled = true;
+      try {
+        const { lines, error } = await window.sceneControls.request(
+          "dialogue",
+          [],
+        );
+        if (!read.isConnected) return;
+        if (error) throw Error(error);
+        select(readRecent(disc, lines[0]));
+      } catch (e) {
+        result.textContent = e.message;
+      } finally {
+        read.disabled = false;
+      }
+    });
+    const result = hint(
+      left,
+      "Start Live mode on this disc, then read the last 8 boxes. Seen pages stay marked until you close the disc.",
+    );
+  }
   const filter = $("input", left);
   filter.placeholder = "Find map number";
   filter.style.width = "100%";
@@ -233,10 +299,25 @@ export function dialogueEditor({
       )
         continue;
       const info = disc.dialogue.get(id);
-      let count = info ? new Set([...info.direct, ...info.possible]).size : 0;
+      let count = info
+        ? new Set([
+            ...info.direct,
+            ...info.possible,
+            ...(observed?.get(id) ?? []),
+          ]).size
+        : 0;
       btn(
         list,
-        label(id) + (id ? "  ·  " + count : ""),
+        label(id) +
+          (id ? "  ·  " + count : "") +
+          (info &&
+          Object.keys(changes).some(
+            (k) =>
+              k.startsWith(info.bank.hash + "/") &&
+              k.split("/")[2] === number(id),
+          )
+            ? "  ✎"
+            : ""),
         () => select(id),
         id === map ? "active" : "",
       );
@@ -257,11 +338,39 @@ export function dialogueEditor({
     ["Full shared bank", "bank"],
     ["All dialogue", "all"],
     ["Edited pages", "edited"],
+    ["Seen in game", "seen"],
   ])
     mode.add(new Option(name, id));
   const bank = meta?.bank,
-    known = new Set([...(meta?.direct || []), ...(meta?.possible || [])]);
-  mode.value = map && known.size ? "room" : bank ? "bank" : "all";
+    known = new Set([
+      ...[...played].reverse(),
+      ...(meta?.direct || []),
+      ...(meta?.possible || []),
+    ]);
+  mode.value =
+    map && known.size && meta.clean && !meta.unresolved
+      ? "room"
+      : bank
+        ? "bank"
+        : "all";
+  if (played.size) mode.value = "seen";
+  h(right, "Edit scope");
+  const scope = $("select", right);
+  scope.setAttribute("aria-label", "Edit scope");
+  scope.add(new Option("Shared pages", "shared"));
+  if (map && bank) {
+    scope.add(new Option("Only M" + number(map), "local"));
+    if (
+      Object.keys(changes).some(
+        (k) =>
+          k.startsWith(bank.hash + "/") &&
+          k.endsWith("/" + number(map)) &&
+          k.split("/").length === 3,
+      )
+    )
+      scope.value = "local";
+  }
+  scope.onchange = draw;
   const intro = hint(mid, "");
   const cards = $("div", mid, null, "dialogue-list");
   h(right, "Preview");
@@ -281,7 +390,7 @@ export function dialogueEditor({
   h(right, "Shared text");
   hint(
     right,
-    "Changes apply wherever the same bank and page are used, including on the other disc. Room counts are script references, not the order of a conversation.",
+    "Shared edits affect every use of a page. Room edits take priority in this map on both discs and require the updated Studio fork. Restore a room edit to inherit shared text.",
   );
   const refs = hint(right, "");
   h(right, "Editing");
@@ -299,23 +408,31 @@ export function dialogueEditor({
   );
   function draw() {
     cards.replaceChildren();
-    let items = all;
+    const local = scope.value === "local";
+    mode.options[2].disabled = local;
+    if (local && mode.value === "all") mode.value = "bank";
+    const keyFor = (page) => (local ? page.key + "/" + number(map) : page.key);
+    let items = local ? all.filter((x) => x.b === bank) : all;
     let q = search.value.toLowerCase();
-    if (mode.value === "room")
+    if (mode.value === "room" || mode.value === "seen")
       items = items
-        .filter((x) => x.b === bank && known.has(x.page.pid))
+        .filter(
+          (x) =>
+            x.b === bank &&
+            (mode.value === "seen" ? played : known).has(x.page.pid),
+        )
         .sort(
           (a, b) =>
             [...known].indexOf(a.page.pid) - [...known].indexOf(b.page.pid),
         );
     if (mode.value === "bank") items = items.filter((x) => x.b === bank);
     if (mode.value === "edited")
-      items = items.filter((x) => Object.hasOwn(changes, x.page.key));
+      items = items.filter((x) => Object.hasOwn(changes, keyFor(x.page)));
     items = items.filter(({ page, b }) =>
       (
         page.text +
         " " +
-        (changes[page.key] || "") +
+        (changes[keyFor(page)] ?? changes[page.key] ?? "") +
         " " +
         b.name +
         "/" +
@@ -351,21 +468,36 @@ export function dialogueEditor({
     let start = 0;
     function more() {
       for (let { b, page } of items.slice(start, start + 60)) {
+        const key = keyFor(page),
+          inherited = local ? (changes[page.key] ?? page.text) : page.text;
         let box = card(cards),
           line = row(box);
-        $("b", line, b.name + " / " + number(page.pid), "grow");
+        $(
+          "b",
+          line,
+          (local ? "M" + number(map) + " only · " : "") +
+            b.name +
+            " / " +
+            number(page.pid),
+          "grow",
+        );
         let badge = $("small", line);
         let reset = btn(line, "Restore", () => {
           mark();
-          delete changes[page.key];
-          input.value = page.text;
+          delete changes[key];
+          input.value = inherited;
           update();
           tally();
+          if (local) populate();
           enableUndo();
         });
         let input = $("textarea", box);
         input.setAttribute("aria-label", b.name + " page " + page.pid);
-        input.value = changes[page.key] ?? page.text;
+        input.value = changes[key] ?? inherited;
+        if (page.tokens.some((t) => t.bytes[0] === 254)) {
+          input.readOnly = true;
+          input.title = "Reserved disc record. Read only.";
+        }
         input.rows = Math.min(
           12,
           Math.max(2, input.value.split("\n").length + 1),
@@ -382,17 +514,19 @@ export function dialogueEditor({
         }
         function update(show = true) {
           const text = input.value,
-            changed = text !== page.text;
+            changed = text !== inherited;
           reset.disabled = !changed;
           badge.textContent =
             (changed ? "Edited · " : "") +
             (b !== bank
               ? "Other bank"
-              : meta.direct.includes(page.pid)
-                ? "Script"
-                : meta.possible.includes(page.pid)
-                  ? "Possible"
-                  : "Bank");
+              : played.has(page.pid)
+                ? "Seen in game"
+                : meta.direct.includes(page.pid)
+                  ? "Script"
+                  : meta.possible.includes(page.pid)
+                    ? "Possible"
+                    : "Bank");
           let error = "",
             width = "";
           try {
@@ -401,7 +535,9 @@ export function dialogueEditor({
             if (result.maxWidth > 280 || result.maxLines > 4)
               width += " · Check box fit";
           } catch (e) {
-            error = e.message;
+            error = input.readOnly
+              ? "Reserved disc record · read only"
+              : e.message;
           }
           status.textContent = error || width;
           status.className = error ? "danger" : "";
@@ -413,7 +549,11 @@ export function dialogueEditor({
           note.textContent = error || width;
           let locations = b.rooms.filter((n) => {
             let a = disc.dialogue.get(n);
-            return a.direct.includes(page.pid) || a.possible.includes(page.pid);
+            return (
+              observed?.get(n)?.has(page.pid) ||
+              a.direct.includes(page.pid) ||
+              a.possible.includes(page.pid)
+            );
           });
           refs.textContent = locations.length
             ? "Referenced by " + locations.map(label).join(", ")
@@ -428,10 +568,12 @@ export function dialogueEditor({
             started = true;
             enableUndo();
           } else queueDraft();
-          if (input.value === page.text) delete changes[page.key];
-          else changes[page.key] = input.value;
+          const wasEdited = Object.hasOwn(changes, key);
+          if (input.value === inherited) delete changes[key];
+          else changes[key] = input.value;
           update();
           tally();
+          if (local && wasEdited !== Object.hasOwn(changes, key)) populate();
         };
         update(cards.childElementCount === 1);
       }

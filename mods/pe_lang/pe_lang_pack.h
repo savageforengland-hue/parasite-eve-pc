@@ -108,6 +108,7 @@ uint32_t pe_lang_crc32(const unsigned char *data, size_t size);   /* the zlib CR
 
 /* The translation of page `page` of the bank whose CRC32 is `bank_crc` ("dlg/<bank key>/PPP",
  * the bank key from the pack's "bank/<crc32>" entry), or NULL. */
+const unsigned char *pe_lang_room_page(const PeLangPack *pack, uint32_t bank_crc, unsigned page, int room);
 const unsigned char *pe_lang_pack_page(const PeLangPack *pack, uint32_t bank_crc, unsigned page);
 
 #endif

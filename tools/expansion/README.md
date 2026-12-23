@@ -1,4 +1,4 @@
-# Expansion Studio 0.3 • Offline desktop preview
+# Expansion Studio 0.4 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -27,10 +27,22 @@ Models previews embedded GLB, OBJ and FBX files. Adjust clip speed, scale and ya
 
 Choose a disc scene and click Dialogue. Type directly into a page. Keep the original control tokens in order. Search the full shared bank for lines missing from Room references, or use All dialogue to search across banks. Script analysis can miss dynamic references and include possible matches. Some rooms have no bank. Changes to a shared page appear everywhere it is used. Restore resets a page. Save keeps your project editable.
 
-Save .pelang exports your edits for the port's language mod. Export ZIP includes the same file under lang when dialogue has changed. Keep the original disc unchanged. Check line widths in game. One reserved record in M035 (page 112) cannot be exported if changed.
+Save .pelang exports your edits for the port's language mod. Export ZIP includes the same file under lang when dialogue has changed. Keep the original disc unchanged. Check line widths in game. One reserved record in M035 (page 112) is read only.
 
 ## Swap a mesh
 
 In Models import and select an animated, self-contained GLB. Choose Replace mesh, keep clips and pick your new GLB. Use the same named skeleton, hierarchy, rest pose and inverse bind matrices. The replacement supplies geometry, skin weights and materials. Its clips are replaced by the original tracks. Check contact points using pause and scrub before saving the selected GLB. The original stays in the project.
 
 This is a GLB editing workflow. The native PC costume loader uses game motions and its own rig requirements. The tool does not extract native characters or automatically retarget unrelated skeletons. Different proportions and weights can still change how a pose looks.
+
+## Studio fork 0.4
+
+In Dialogue, choose Only M… under Edit scope for a room override. Shared pages remains the default for compatibility with older ports. Room overrides take priority on both discs. Restore removes the override. A pencil marks rooms with local edits. Switch back to Shared pages to search across banks. The full bank opens automatically if script analysis is incomplete.
+
+Use the updated studio/modular PC port with mods enabled for room overrides and custom costume fitting. Older ports ignore room overrides. Install the .pelang via F1 → Language → Add a translation and select Studio Dialogue. Reimport custom humanoid GLBs through F1 → Import to rebuild the shoes and neck seam. Check your model in motion. The fitter can reshape shoe and collar geometry. Keep your original model.
+
+The desktop editor and game executable are separate. The Linux port build requires libcurl and a compatible glibc. Windows users need a Windows build of the updated fork for the game-side changes.
+
+### Find lines selected during play
+
+Start the port using Start-Live on the same disc. Open a conversation in game. In the editor choose Dialogue → Read recent dialogue. The editor checks the last eight boxes and opens the latest matching room. Seen in game shows observed pages for that room, newest first. Repeat to collect more references before they leave the history. Only page numbers are remembered for the session. Save actual edits to keep them. Use Room references or Full shared bank to see other lines. This button reads the game and does not inject changes into an open box.

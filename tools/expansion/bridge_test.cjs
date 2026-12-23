@@ -9,6 +9,7 @@ async function check(){
  assert.throws(()=>command("warp",["1\nplace 0 0"]))
  assert.throws(()=>command("place",[0,0,9999]))
  assert.equal(command("place",[0,-2]),"place 0 -2")
+ assert.equal(command('dialogue'),'ui-state')
  const reply=request('inspect')
  const cmd=path.join(dir,'cmd')
  for(let i=0;i<40;i++){
