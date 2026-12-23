@@ -20,6 +20,10 @@ with sync_playwright() as pw, TemporaryDirectory() as tmp:
         for key,delta in [('d',x),('s',y)]:
             if delta<0:key={'d':'a','s':'w'}[key]
             move(key,abs(delta)*4)
+    from disc_fixture import make_disc,mount,test_project
+    disc=make_disc(tmp)
+    mount(page,disc)
+    test_project(page,tmp)
     click("Field")
     click("Room settings")
     click("Campaign")
@@ -46,6 +50,9 @@ with sync_playwright() as pw, TemporaryDirectory() as tmp:
     assert json.loads(z.read('project.json'))['sounds'][0]['notes'][0]==1
     z.extract('Play.html',tmp)
     page.goto("http://localhost/play")
+    with page.expect_file_chooser() as chooser: click("Choose disc image")
+    chooser.value.set_files(disc)
+    page.get_by_text("Start campaign").wait_for()
     page.clock.install(time=1000000000)
     page.clock.pause_at(1000000002)
     click('Start campaign')

@@ -1,10 +1,13 @@
+import { readDisc, display, pickFloor } from "./disc.js";
+import { liveScene } from "./live.js";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { zipSync, strToU8 } from "fflate";
+import { drafts, writeDraft, readDraft, removeDraft } from "./drafts.js";
+import { zipSync, strToU8, unzipSync, strFromU8 } from "fflate";
 const shell = "<!doctype html>" + document.documentElement.outerHTML,
   app = document.querySelector("#app"),
   packed = JSON.parse(document.querySelector("#packed").textContent);
@@ -37,40 +40,17 @@ const id = () => crypto.randomUUID(),
     events: [],
   });
 function fresh() {
-  let a = room("Transit hall"),
-    b = room("Signal room"),
-    k = entity("Item", "Brass key", 300, 354),
-    d = entity("Door", "Control door", 790, 166),
-    w = entity("Wall", "Ticket desk", 460, 220),
-    e = entity("Enemy", "Sentinel", 500, 330),
-    c = entity("Event", "Transmitter", 820, 188);
-  w.w = 245;
-  w.h = 108;
-  d.target = b.id;
-  d.events = [
-    { op: "Require", value: k.name },
-    { op: "Say", value: "The lock clicks open." },
-  ];
-  c.events = [
-    { op: "Require", value: "Fuse" },
-    { op: "End", value: "Signal restored. The last train is on its way." },
-  ];
-  e.reward = "Fuse";
-  a.objects = [k, d, w];
-  b.objects = [e, c];
+  let a = room("First room");
   return {
     version: 1,
-    title: "The last train",
-    rooms: [a, b],
+    draftId: id(),
+    title: "Untitled expansion",
+    rooms: [a],
     start: a.id,
     models: [],
     sounds: [],
     calls: [],
-    items: [
-      { id: id(), name: "Sidearm", type: "Weapon", power: 12 },
-      { id: id(), name: "Field vest", type: "Armor", power: 2 },
-      { id: id(), name: "Pulse", type: "Ability", power: 24 },
-    ],
+    items: [],
     health: 100,
     energy: 3,
   };
@@ -123,7 +103,118 @@ const row = (n) => $("div", n, null, "row"),
   card = (n) => $("div", n, null, "card"),
   h = (n, t) => $("h3", n, t),
   hint = (n, t) => $("p", n, t);
+let draftTimer,
+  revision = 0,
+  draftMessage = "Local drafts",
+  snap = false,
+  showGrid = false;
+function draftStatus(message) {
+  draftMessage = message;
+  const label = document.querySelector("#draftStatus");
+  if (label) label.textContent = message;
+}
+function queueDraft() {
+  if (packed) return;
+  clearTimeout(draftTimer);
+  const current = ++revision;
+  draftStatus("Saving draft…");
+  draftTimer = setTimeout(async () => {
+    try {
+      await writeDraft(p);
+      if (revision === current) draftStatus("Draft saved");
+    } catch {
+      if (revision === current) draftStatus("Draft failed • Save JSON");
+    }
+  }, 500);
+}
+async function flushDraft() {
+  clearTimeout(draftTimer);
+  if (dirty) await writeDraft(p);
+}
+async function recover() {
+  let dialog = $("dialog", app);
+  let top = row(dialog);
+  $("strong", top, "Local drafts", "grow");
+  btn(top, "Close", () => dialog.close());
+  dialog.onclose = () => dialog.remove();
+  let list = $("div", dialog);
+  async function refresh() {
+    list.replaceChildren();
+    let entries = (await drafts()).sort((a, b) => b.time - a.time);
+    if (!entries.length)
+      hint(
+        list,
+        "Edits are saved on this device. Save a JSON file to keep an independent copy.",
+      );
+    for (let entry of entries) {
+      let line = row(card(list));
+      let info = $("div", line, null, "grow");
+      $("b", info, entry.title);
+      $(
+        "div",
+        info,
+        entry.rooms + " rooms · " + new Date(entry.time).toLocaleString(),
+      );
+      btn(
+        line,
+        "Restore",
+        async () => {
+          let v = verify(await readDraft(entry.key));
+          if (
+            dirty &&
+            !confirm(
+              "Restore this draft? The current project will stay in your undo history.",
+            )
+          )
+            return;
+          dialog.close();
+          mark();
+          tab = "Field";
+          load(v);
+        },
+        "primary",
+      );
+      btn(
+        line,
+        "Delete",
+        async () => {
+          if (confirm("Delete this recovery copy from this device?")) {
+            await removeDraft(entry.key);
+            await refresh();
+          }
+        },
+        "danger",
+      );
+    }
+  }
+  await refresh();
+  dialog.showModal();
+}
+async function openProject(file) {
+  let source;
+  if (file.name.toLowerCase().endsWith(".zip")) {
+    let files = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+      filter: (entry) =>
+        entry.name === "project.json" && entry.originalSize <= 268435456,
+    });
+    if (!files["project.json"])
+      throw Error("Choose a Studio ZIP with project.json under 256 MiB.");
+    source = strFromU8(files["project.json"]);
+  } else source = await file.text();
+  let v = verify(JSON.parse(source));
+  if (
+    dirty &&
+    !confirm("Open this project? Your current edits will stay in undo history.")
+  )
+    return;
+  await flushDraft().catch(() => tip("Current draft could not be saved."));
+  v.draftId = id();
+  mark();
+  tab = "Field";
+  load(v);
+}
 function mark() {
+  queueDraft();
   undo.push(structuredClone(p));
   if (undo.length > 25) undo.shift();
   redo = [];
@@ -147,6 +238,7 @@ function history(a, b) {
     b.push(p);
     dirty = true;
     load(a.pop());
+    queueDraft();
   }
 }
 function field(n, t, o, key, options, after = render) {
@@ -213,9 +305,40 @@ const none = (list) => [{ name: "— None —", id: "" }, ...list],
 function issues() {
   let errors = [],
     seen = new Set([p.start]);
+  if (p.health <= 0 || p.energy < 0)
+    errors.push("Check starting health and ability charges.");
+  let supply = new Set(
+    p.items.filter((x) => x.type === "Medicine").map((x) => x.name),
+  );
+  for (let o of p.rooms.flatMap((room) => room.objects)) {
+    if (o.kind === "Item") supply.add(o.name);
+    if (o.kind === "Enemy" && o.reward) supply.add(o.reward);
+    for (let e of o.events)
+      if (["Give", "Flag"].includes(e.op)) supply.add(e.value);
+  }
   if (!p.rooms.some((x) => x.id === p.start))
     errors.push("Choose a starting room.");
   for (let a of p.rooms) {
+    if (a.music && !p.sounds.some((x) => x.id === a.music))
+      errors.push(a.name + " • Missing ambience");
+    for (let o of a.objects) {
+      let where = a.name + " / " + o.name + " • ";
+      if (o.x < 0 || o.y < 0 || o.x > 960 || o.y > 540)
+        errors.push(where + "Outside field");
+      if (o.kind === "Wall" && (o.w <= 0 || o.h <= 0))
+        errors.push(where + "Invalid wall size");
+      if (o.kind === "Enemy" && o.hp <= 0)
+        errors.push(where + "Invalid enemy HP");
+      for (let e of o.events) {
+        if (e.op === "Require" && !supply.has(e.value))
+          errors.push(where + "No source for " + e.value);
+        if (
+          (e.op === "Walk" || (e.op === "Focus" && e.value)) &&
+          !a.objects.some((x) => x.id === e.value)
+        )
+          errors.push(where + "Missing " + e.op + " marker");
+      }
+    }
     if (blocked(a, a.x, a.y)) errors.push(a.name + " • Spawn blocked");
     for (let o of a.objects) {
       if (o.kind === "Door" && !p.rooms.some((x) => x.id === o.target))
@@ -273,7 +396,7 @@ function exportZip() {
       files["costumes/" + safe(m.name) + "_" + m.id.slice(0, 6) + ".glb"] =
         new Uint8Array(awaitBytes(m.src));
   files["README.txt"] = strToU8(
-    "Open Play.html offline. Open project.json in Expansion Studio to edit. Copy pe_calls to the PC profile. Place compatible GLBs from costumes in F1 > Import > Open the folder and scan. The studio campaign runs inside Play.html only.",
+    "Open Play.html offline with your North American disc image. Open project.json in Expansion Studio to edit. Copy pe_calls to the PC profile. Place compatible GLBs from costumes in F1 > Import > Open the folder and scan. The studio campaign runs inside Play.html only.",
   );
   save(safe(p.title) + ".zip", zipSync(files, { level: 3 }));
 }
@@ -284,12 +407,53 @@ function awaitBytes(src) {
 function verify(v) {
   if (v?.version !== 1 || !v.rooms?.length)
     throw Error("Expected a Studio v1 project.");
-  for (let a of [v.rooms, v.models, v.items, v.sounds, v.calls])
+  if (
+    typeof v.title !== "string" ||
+    !Number.isFinite(v.health) ||
+    !Number.isFinite(v.energy)
+  )
+    throw Error("Invalid campaign settings");
+  let ids = new Set();
+  for (let room of v.rooms) {
+    if (
+      !Array.isArray(room.objects) ||
+      ![room.x, room.y].every(Number.isFinite)
+    )
+      throw Error("Invalid room coordinates");
+    for (let o of room.objects) {
+      if (
+        !Object.hasOwn(colors, o.kind) ||
+        o.kind === "Spawn" ||
+        ![o.x, o.y].every(Number.isFinite) ||
+        !Array.isArray(o.events) ||
+        o.events.some((e) => !e || typeof e.op !== "string")
+      )
+        throw Error("Invalid room object");
+    }
+  }
+  for (let a of [
+    v.rooms,
+    v.models,
+    v.items,
+    v.sounds,
+    v.calls,
+    ...v.rooms.map((a) => a.objects),
+  ])
     for (let x of a) {
+      if (!x || typeof x.id !== "string" || ids.has(x.id))
+        throw Error("Invalid or duplicate ID");
+      ids.add(x.id);
       if (typeof x.name !== "string" || !/^[-\w]+$/.test(x.id))
         throw Error("Invalid record");
     }
   for (let a of v.rooms) {
+    if (
+      a.source &&
+      (!["SLUS_006.62", "SLUS_006.68"].includes(a.source.serial) ||
+        !Number.isInteger(a.source.map) ||
+        !Number.isInteger(a.source.camera))
+    )
+      throw Error("Invalid disc reference");
     if (a.bg && !/^data:image\/(png|jpeg|webp);base64,/.test(a.bg))
       throw Error("Embedded images only");
     for (let o of a.objects)
@@ -300,9 +464,265 @@ function verify(v) {
       throw Error("Embedded assets only");
   return v;
 }
+const discs = new Map(),
+  cache = new Map();
+let currentDisc,
+  showFloor = false,
+  clean = false,
+  previewMap,
+  previewIndex = 0;
+function key(ref) {
+  return [ref.serial, ref.map, ref.camera].join(":");
+}
+function resolveScene(ref) {
+  let k = key(ref);
+  if (!cache.has(k)) {
+    if (cache.size >= 5) cache.delete(cache.keys().next().value);
+    cache.set(
+      k,
+      discs
+        .get(ref.serial)
+        .load(ref.map, ref.camera)
+        .catch((e) => {
+          cache.delete(k);
+          throw e;
+        }),
+    );
+  }
+  return cache.get(k);
+}
+function sceneRoom(entry, view) {
+  const a = room(entry.label + " · Camera " + (view.j + 1));
+  a.source = { serial: currentDisc.serial, map: entry.map, camera: view.j };
+  a.x = 480;
+  a.y = 350;
+  return a;
+}
+function chooseDisc(progress) {
+  pick(".bin,.iso", async (file) => {
+    progress.textContent = "Checking disc…";
+    try {
+      let disc = await readDisc(file, (text) => (progress.textContent = text));
+      discs.set(disc.serial, disc);
+      currentDisc = disc;
+      cache.clear();
+      previewMap = disc.rooms[0].map;
+      previewIndex = 0;
+      if (!packed && !p.rooms[0].source && !dirty && !undo.length) {
+        r = sceneRoom(disc.rooms[0], disc.rooms[0].views[0]);
+        p.rooms = [r];
+        p.start = r.id;
+        obj = null;
+        tab = "Disc scenes";
+      }
+      render();
+    } catch (e) {
+      progress.textContent = e.message;
+    }
+  });
+}
+function gate(missing) {
+  let panel = $("article", app, null, "gate");
+  $("i", panel, "EXPANSION STUDIO   /   0.2");
+  $("h1", panel, packed ? p.title : "Open your game disc");
+  hint(
+    panel,
+    "Choose your North American Parasite Eve BIN or ISO. Studio reads the game locally and leaves your disc image unchanged.",
+  );
+  if (missing) hint(panel, "Required for this project • " + missing);
+  let status = hint(
+    panel,
+    "Disc 1 · SLUS_006.62     /     Disc 2 · SLUS_006.68",
+  );
+  btn(panel, "Choose disc image", () => chooseDisc(status), "primary");
+  hint(
+    panel,
+    "For a BIN/CUE pair, choose the BIN file. CHD and Japanese releases are not supported by this reader.",
+  );
+  if (discs.size && !packed)
+    btn(panel, "Back to mounted disc", () => {
+      history(undo, redo);
+    });
+}
+function libraryScenes(left, mid, right) {
+  h(left, "Mounted discs");
+  for (let d of discs.values())
+    btn(
+      left,
+      d.serial,
+      () => {
+        currentDisc = d;
+        previewMap = d.rooms[0].map;
+        render();
+      },
+      d === currentDisc ? "active" : "",
+    );
+  let progress = hint(left, currentDisc.rooms.length + " maps with cameras");
+  btn(left, "＋ Mount disc", () => chooseDisc(progress));
+  h(left, "Maps");
+  let filter = $("input", left);
+  filter.placeholder = "Find map number";
+  filter.style.width = "100%";
+  let list = $("div", left, null, "maplist");
+  function populate() {
+    list.replaceChildren();
+    for (let a of currentDisc.rooms)
+      if (
+        a.label.toLowerCase().includes(filter.value.toLowerCase()) ||
+        String(a.map).includes(filter.value)
+      )
+        btn(
+          list,
+          a.label + "   ·   " + a.views.length + " views",
+          () => {
+            previewMap = a.map;
+            previewIndex = 0;
+            populate();
+            preview();
+          },
+          a.map === previewMap ? "active" : "",
+        );
+  }
+  filter.oninput = populate;
+  populate();
+  let request = 0;
+  async function preview() {
+    let nonce = ++request;
+    mid.replaceChildren();
+    right.replaceChildren();
+    let a =
+        currentDisc.rooms.find((x) => x.map === previewMap) ||
+        currentDisc.rooms[0],
+      v = a.views[previewIndex] || a.views[0];
+    let top = row(mid);
+    $("h2", top, a.label + "  /  Camera " + (v.j + 1), "grow");
+    btn(top, "Previous map", () => change(-1)).disabled =
+      currentDisc.rooms.indexOf(a) === 0;
+    btn(top, "Next map", () => change(1)).disabled =
+      currentDisc.rooms.indexOf(a) === currentDisc.rooms.length - 1;
+    function change(delta) {
+      previewMap = currentDisc.rooms[currentDisc.rooms.indexOf(a) + delta].map;
+      previewIndex = 0;
+      populate();
+      preview();
+    }
+    h(right, "Camera views");
+    a.views.forEach((view, i) =>
+      btn(
+        right,
+        "Camera " + (view.j + 1) + " · " + view.width + " × " + view.height,
+        () => {
+          previewIndex = i;
+          preview();
+        },
+        view === v ? "active" : "",
+      ),
+    );
+    let temp = sceneRoom(a, v),
+      label = hint(mid, "Decoding the original tiles…");
+    try {
+      let scene = await resolveScene(temp.source);
+      if (nonce !== request || !mid.isConnected) return;
+      label.textContent =
+        scene.tileCount +
+        " tiles  ·  " +
+        scene.floor.length +
+        " projected floor triangles" +
+        (scene.animated ? "  ·  Animation frozen" : "");
+      let cv = $("canvas", mid);
+      cv.width = 960;
+      cv.height = 540;
+      display(cv.getContext("2d"), scene, showFloor);
+      if (!scene.tileCount)
+        hint(
+          mid,
+          "This view has no static tiles. Check another camera or connect the game in Live scene.",
+        );
+      btn(right, showFloor ? "Hide floor" : "Show floor", () => {
+        showFloor = !showFloor;
+        preview();
+      });
+      if (showFloor && scene.floor.length) {
+        const details = hint(
+          right,
+          "Select a green floor triangle to inspect coordinates.",
+        );
+        let target;
+        const apply = btn(right, "Move player here", async () => {
+          const bridge = window.sceneControls;
+          let read = await bridge.request("inspect", []);
+          if (read.error) throw Error(read.error);
+          let map = Number(read.lines[0].match(/map=(\d+)/)?.[1]);
+          if (!read.lines[0].includes("free=1") || map !== a.map)
+            throw Error("Enter this map in free movement first.");
+          const reply = await bridge.request("place", [target.x, target.z]);
+          tip(reply.error || reply.lines[0]);
+        });
+        apply.disabled = true;
+        cv.style.cursor = "crosshair";
+        cv.onclick = (e) => {
+          let rect = cv.getBoundingClientRect(),
+            x = ((e.clientX - rect.x) * 960) / rect.width,
+            y = ((e.clientY - rect.y) * 540) / rect.height;
+          target = pickFloor(scene, x, y);
+          apply.disabled = !target || !window.sceneControls;
+          details.textContent = target
+            ? "X " + target.x + " · Z " + target.z + " (16.16)"
+            : "Choose a walkable triangle.";
+          let g = cv.getContext("2d");
+          display(g, scene, true);
+          if (target) {
+            g.beginPath();
+            g.arc(x, y, 8, 0, 7);
+            g.strokeStyle = "white";
+            g.lineWidth = 3;
+            g.stroke();
+          }
+        };
+      }
+      h(right, "Campaign");
+      btn(
+        right,
+        "＋ Add as room",
+        () =>
+          edit(() => {
+            r = temp;
+            p.rooms.push(r);
+            obj = null;
+            tab = "Field";
+          }),
+        "primary",
+      );
+      btn(right, "Use in selected room", () =>
+        edit(() => {
+          r.source = temp.source;
+          r.bg = "";
+          obj = null;
+          tab = "Field";
+        }),
+      );
+      hint(
+        right,
+        "Selected room · " +
+          r.name +
+          "\nExisting markers stay in place when switching the view.",
+      );
+      hint(
+        mid,
+        "Disc art stays on your computer. Projects save the disc, map and camera numbers.",
+      );
+    } catch (e) {
+      label.textContent = "Unable to decode view. " + e.message;
+    }
+  }
+  preview();
+}
 function render() {
   cleanup.splice(0).forEach((f) => f());
   app.replaceChildren();
+  const missing = p.rooms.find((a) => a.source && !discs.has(a.source.serial))
+    ?.source.serial;
+  if (!discs.size || missing) return gate(missing);
   if (game) return playView();
   if (packed) {
     let a = $("article", app);
@@ -314,23 +734,24 @@ function render() {
   let bar = $("header", app);
   $("strong", bar, "◈  Expansion Studio");
   $("i", bar, p.title, "grow");
-  btn(bar, "New", () => {
+  $("small", bar, draftMessage).id = "draftStatus";
+  btn(bar, "New", async () => {
     if (confirm("Start a blank project? Save your current work first.")) {
+      await flushDraft().catch(() => tip("Draft unavailable"));
+      tab = "Field";
       let v = fresh();
-      v.rooms = [room("First room")];
+      let entry =
+        currentDisc.rooms.find((x) => x.map === previewMap) ||
+        currentDisc.rooms[0];
+      v.rooms = [sceneRoom(entry, entry.views[previewIndex] || entry.views[0])];
       v.start = v.rooms[0].id;
       v.title = "Untitled";
       mark();
       load(v);
     }
   });
-  btn(bar, "Open", () =>
-    pick(".json", async (file) => {
-      let v = verify(JSON.parse(await file.text()));
-      mark();
-      load(v);
-    }),
-  );
+  btn(bar, "Open", () => pick(".json,.zip", openProject));
+  btn(bar, "Drafts", recover);
   btn(bar, "Save", () => {
     saving = JSON.stringify(p);
     save(safe(p.title) + ".json", saving);
@@ -349,7 +770,9 @@ function render() {
   btn(bar, "▶ Playtest", () => start(p.start), "primary");
   let nav = $("nav", app),
     tabs = [
+      "Disc scenes",
       "Field",
+      "Live scene",
       "Events",
       "Campaign",
       "Models",
@@ -373,6 +796,30 @@ function render() {
     left = $("aside", main),
     mid = $("article", main),
     right = $("aside", main);
+  if (tab === "Disc scenes") return libraryScenes(left, mid, right);
+  if (tab === "Live scene")
+    return liveScene({
+      left,
+      mid,
+      right,
+      $,
+      row,
+      h,
+      hint,
+      btn,
+      cleanup,
+      tip,
+      card,
+      capture: (map) => {
+        let entry = currentDisc.rooms.find((x) => x.map === map);
+        if (!entry)
+          return tip("Read a room that exists on the selected disc first.");
+        previewMap = entry.map;
+        previewIndex = 0;
+        tab = "Disc scenes";
+        render();
+      },
+    });
   if (["Field", "Events", "Campaign"].includes(tab)) {
     h(left, "Campaign rooms");
     for (let a of p.rooms)
@@ -388,7 +835,10 @@ function render() {
       );
     btn(left, "＋ Add room", () =>
       edit(() => {
-        r = room("Room " + (p.rooms.length + 1));
+        let entry =
+          currentDisc.rooms.find((x) => x.map === previewMap) ||
+          currentDisc.rooms[0];
+        r = sceneRoom(entry, entry.views[previewIndex] || entry.views[0]);
         p.rooms.push(r);
         obj = null;
       }),
@@ -468,6 +918,18 @@ function draw(n, a) {
   cv.id = "field";
   let g = cv.getContext("2d"),
     img = new Image();
+  let decoded,
+    problem = "Loading disc view…";
+  if (a.source)
+    resolveScene(a.source)
+      .then((scene) => {
+        decoded = scene;
+        paint();
+      })
+      .catch((e) => {
+        problem = e.message;
+        paint();
+      });
   if (a.bg) {
     img.onload = paint;
     img.src = a.bg;
@@ -475,7 +937,16 @@ function draw(n, a) {
   function paint() {
     g.fillStyle = a.tint;
     g.fillRect(0, 0, 960, 540);
-    if (img.naturalWidth) g.drawImage(img, 0, 0, 960, 540);
+    if (a.source) {
+      if (!decoded) {
+        g.fillStyle = "white";
+        g.font = "20px system-ui";
+        g.fillText(problem, 30, 54);
+        return;
+      }
+      display(g, decoded, showFloor && !game);
+      if (clean && !game) return;
+    } else if (img.naturalWidth) g.drawImage(img, 0, 0, 960, 540);
     else {
       let grad = g.createRadialGradient(480, 205, 20, 480, 270, 530);
       grad.addColorStop(0, "#10172511");
@@ -491,6 +962,19 @@ function draw(n, a) {
         g.lineTo(960, i);
         g.stroke();
       }
+    }
+    if (!game && (showGrid || snap)) {
+      g.save();
+      g.strokeStyle = "#9ee8e33a";
+      g.beginPath();
+      for (let i = 30; i < 960; i += 30) {
+        g.moveTo(i, 0);
+        g.lineTo(i, 540);
+        g.moveTo(0, i);
+        g.lineTo(960, i);
+      }
+      g.stroke();
+      g.restore();
     }
     for (let o of [
       ...a.objects,
@@ -560,9 +1044,73 @@ function fieldView(mid, right) {
     obj = null;
     render();
   });
+  btn(top, "Copy room", () =>
+    edit(() => {
+      let copy = structuredClone(r),
+        refs = new Map([[r.id, id()]]);
+      for (let o of copy.objects) refs.set(o.id, id());
+      copy.id = refs.get(r.id);
+      copy.name += " copy";
+      for (let o of copy.objects) {
+        o.id = refs.get(o.id);
+        if (o.target === r.id) o.target = copy.id;
+        for (let e of o.events)
+          if (["Walk", "Focus", "Go"].includes(e.op) && refs.has(e.value))
+            e.value = refs.get(e.value);
+      }
+      p.rooms.push(copy);
+      r = copy;
+      obj = null;
+    }),
+  );
   btn(top, "▶ Test room", () => start(r.id));
   let { cv, paint } = draw(mid, r),
-    drag;
+    drag,
+    origin,
+    moved = false;
+  const tools = row(mid);
+  if (r.source) {
+    btn(
+      tools,
+      "Floor",
+      () => {
+        showFloor = !showFloor;
+        render();
+      },
+      showFloor ? "active" : "",
+    );
+    btn(
+      tools,
+      "Art only",
+      () => {
+        clean = !clean;
+        render();
+      },
+      clean ? "active" : "",
+    );
+  } else clean = false;
+  btn(
+    tools,
+    "Grid",
+    () => {
+      showGrid = !showGrid;
+      render();
+    },
+    showGrid ? "active" : "",
+  );
+  btn(
+    tools,
+    "Snap 30 px",
+    () => {
+      snap = !snap;
+      render();
+    },
+    snap ? "active" : "",
+  );
+  const coords = $("small", tools, "960 × 540", "grow");
+  const clamp = (v, max) =>
+    Math.min(max, Math.max(10, snap ? Math.round(v / 30) * 30 : v));
+
   const pos = (e) => {
     let b = cv.getBoundingClientRect();
     return [
@@ -571,6 +1119,7 @@ function fieldView(mid, right) {
     ];
   };
   cv.onpointerdown = (e) => {
+    if (clean) return;
     let [x, y] = pos(e);
     obj = r.objects
       .slice()
@@ -582,20 +1131,31 @@ function fieldView(mid, right) {
       );
     drag = obj || (Math.hypot(x - r.x, y - r.y) < 24 ? r : null);
     if (drag) {
-      mark();
+      origin = { x: x - drag.x, y: y - drag.y };
+      moved = false;
       cv.setPointerCapture(e.pointerId);
     }
     paint();
   };
   cv.onpointermove = (e) => {
+    let [x, y] = pos(e);
+    coords.textContent = "X " + x + "   Y " + y;
     if (drag) {
-      let [x, y] = pos(e);
-      drag.x = Math.min(950, Math.max(10, x));
-      drag.y = Math.min(530, Math.max(10, y));
+      let nx = clamp(x - origin.x, 950),
+        ny = clamp(y - origin.y, 530);
+      if (nx === drag.x && ny === drag.y) return;
+      if (!moved) {
+        mark();
+        moved = true;
+      }
+      drag.x = nx;
+      drag.y = ny;
       paint();
     }
   };
   cv.onpointerup = cv.onpointercancel = () => {
+    if (moved) queueDraft();
+    moved = false;
     drag = null;
     render();
   };
@@ -621,7 +1181,10 @@ function fieldView(mid, right) {
     btn(right, "Import background", () =>
       pick("image/png,image/jpeg,image/webp", async (f) => {
         let src = await data(f);
-        edit(() => (r.bg = src));
+        edit(() => {
+          delete r.source;
+          r.bg = src;
+        });
       }),
     );
     if (r.bg) btn(right, "Clear image", () => edit(() => (r.bg = "")));
@@ -1463,6 +2026,36 @@ function playView() {
     interact({ events: entries.flatMap((o) => o.events) });
   }
 }
+window.addEventListener("keydown", (e) => {
+  if (
+    game ||
+    packed ||
+    document.querySelector("dialog[open]") ||
+    e.target.matches("input,textarea,select")
+  )
+    return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    if (e.shiftKey) history(redo, undo);
+    else history(undo, redo);
+    return;
+  }
+  if (tab !== "Field" || !obj) return;
+  const dir = {
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+  }[e.key];
+  if (dir) {
+    e.preventDefault();
+    let step = e.shiftKey ? 10 : snap ? 30 : 1;
+    edit(() => {
+      obj.x = Math.max(10, Math.min(950, obj.x + dir[0] * step));
+      obj.y = Math.max(10, Math.min(530, obj.y + dir[1] * step));
+    });
+  }
+});
 window.addEventListener("beforeunload", (e) => {
   if (dirty) {
     e.preventDefault();

@@ -2,7 +2,7 @@
 
 ## Offline Expansion Studio
 
-Read the [editor quick start](tools/expansion/README.md). Open `tools/expansion/ExpansionStudio.html` locally or run `python studio.py editor`. The portable desktop builds use Electron with isolated renderers and network access blocked in the editor. No external runtime is needed once extracted.
+Read the [editor quick start](tools/expansion/README.md). Open `tools/expansion/ExpansionStudio.html` locally or run `python studio.py editor`. The portable desktop builds use Electron with isolated renderers and network access blocked in the editor. No external runtime is needed once extracted. Select your own North American Disc 1 or Disc 2 BIN or ISO on startup. Use the packaged desktop app for live port control. Launch a mod-enabled build with `python studio.py addons live` or the matching Start-Live script. Use a separate test save.
 
 To rebuild from source, run these commands in `tools/expansion` with Node, npm and Python 3 installed. The packaging step downloads checksum-pinned Electron runtimes unless they are already in the build directory.
 

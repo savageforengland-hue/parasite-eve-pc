@@ -7,3 +7,6 @@ ipcRenderer.on("command", (_, action) =>
     .find((b) => b.textContent === action)
     ?.click(),
 );
+contextBridge.exposeInMainWorld("sceneControls", {
+  request: (action, args) => ipcRenderer.invoke("live:request", action, args),
+});

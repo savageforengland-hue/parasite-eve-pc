@@ -1,19 +1,24 @@
-# Expansion Studio 0.1 • Offline desktop preview
+# Expansion Studio 0.2 • Offline desktop preview
 
-Extract the entire archive to a writable folder. Open ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the resources and libraries together. No server, account, AI, or game disc is needed for the editor. These are unsigned preview builds.
+Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
-## Try a story
+## Open a real scene
 
-Click Playtest. Walk with WASD or arrows, use E or the action button near a marker. Collect the key, go around the ticket desk, open the control door, beat the sentinel and activate the transmitter. Stop test returns to your project.
+1. Select your own North American Parasite Eve Disc 1 (SLUS_006.62) or Disc 2 (SLUS_006.68). Use a single-track Mode 2/2352 BIN or 2048-byte ISO. Select the BIN for a BIN/CUE pair. This reader does not support CHD, Japanese releases, or unusual track offsets.
+2. Disc scenes indexes PE.IMG and camera records from the executable. Search for a map number, step between maps, and select a camera. The image uses original disc tiles with animation frozen. Views without static tiles may appear black. Show floor draws the projected geometry. Green indicates walkable triangles and red indicates barriers.
+3. Click Use in selected room to replace its camera while keeping its objects. Add as room creates a separate room. In Field use Art only to hide markers. Toggle it off to drag Start, add walls, items, enemies or events. Snap rounds dragged positions to a 30 px grid. Arrow keys nudge selected objects, Shift moves 10 px. Copy room keeps local event targets linked to the new objects.
+4. Events execute in order before the object action. Require uses an exact item or flag name. Give, Take, Choice, Go, Sound, Walk, Focus, Fade, Wait and End are supported. Entry events run together on first visit. Link doors to destinations. Campaign checks missing links and item sources.
+5. Save writes an editable JSON project. Drafts restores recent local edits on the same device. Keep independent backups. Open accepts JSON or a Studio ZIP. Projects and exported Play.html require a game image on every launch. Disc backgrounds are referenced by serial, map and camera. Imported custom files are embedded. Do not distribute retail assets.
+6. Playtest uses the separate Studio player. Use arrows or WASD, then E to interact. Save progress when idle. Overlay markers, custom campaign events and walls only affect this player. Floor display is a reference, not automatic collision for the Studio player.
 
-## Make your own
+## Live scene • experimental
 
-1. Choose New, then Campaign to name the project and set health, ability charges and the starting room.
-2. Open Field. Click Room settings to add a background, ambience and chapter. Use a 16 by 9 image. Drag Start and markers. Walls are rectangular. Link doors to rooms in the inspector.
-3. Select an object, then Events. Add commands in order. Require checks an exact item or flag name. Choice continues on Yes and exits on No. Events happen before pickups, battles and door travel. Use End for the final message. For an opening scene, enable Run once on first room entry on an Event. Combine Focus, Walk, Fade, Say and Wait. Entry events run together in object order. Save progress while exploring, then use Load progress in the same campaign to resume.
-4. Music supports a 16-step pattern or recorded music. Sounds supports recorded clips. Preview applies volume, playback rate and trim. Save WAV renders one pass. Equipment powers apply automatically. Medicines are single-use.
-5. Models previews self-contained GLB, FBX and OBJ assets with WebGL. Choose a clip and adjust speed, orientation or scale, then bake a new GLB. Assign it as an interaction portrait in Field. OBJ material sidecars are unsupported. Rig and texture editing require separate tools.
-6. Save writes an editable JSON file with embedded media. Save often. Open restores that file. Export ZIP includes project.json and a standalone Play.html for offline play. Use small assets because export builds the archive in memory.
-7. The desktop app can open project.json from an extracted ZIP. For the PC port copy exported pe_calls text into the profile's pe_calls folder. Place compatible humanoid GLBs from costumes into F1 → Import → Open the folder and scan again. See the fork's docs/CUSTOM_MODELS.md. Port support depends on your build. The separate Studio player handles custom rooms, combat, music and events. These do not replace the original game campaign.
+Use a separate test save. The port is not included. Copy Start-Live.cmd beside parasite-eve-pc.exe and run it there, or copy Start-Live.sh beside the Linux game and run sh Start-Live.sh. From a configured source checkout use python studio.py addons live. Use a trusted, mod-enabled build that supports PE_DEBUG_CONTROL. This opt-in file channel uses .pe-studio-live in your home directory. Close the game and launch normally to turn it off. Do not run multiple controllers at once.
 
-Only open projects and playable files from trusted sources. Original game assets are not bundled.
+Keep the game visible in windowed mode and load a save. In Live scene choose Connect video and approve the game window. The feed is local. Read current room or Follow actors uses the file channel independently of video. The game must be running and may pause while unfocused. Return focus to it if replies stall. Open current map selects its disc map, then choose the correct camera manually.
+
+During free movement try Move near, or Use current position and adjust raw X/Z (65536 per unit) and yaw (4096 per turn). Change room transfers to another supported map. Story progress stays unchanged. In Disc scenes, Show floor and click a green triangle to calculate a position. Move player here checks the current map first. Changes affect the running session, not the disc. The port can reject off-floor positions. Use a dedicated test save and avoid saving over your main game.
+
+## Other tools
+
+Models previews embedded GLB, OBJ and FBX files. Adjust clip speed, scale and yaw, then bake a GLB. Rigging requires a separate tool. Music and Sounds support patterns, recording import, trim, speed and WAV export. The ZIP can include compatible GLBs for F1 → Import and phone dialogue for pe_calls. These editors do not extract retail character meshes, scripts or music. Only open trusted projects.

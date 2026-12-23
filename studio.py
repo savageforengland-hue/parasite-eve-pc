@@ -35,7 +35,7 @@ def profile(name, action):
         name == "addons" and not (ADDON / "build.sh").exists()
     ):
         raise SystemExit("Run python studio.py setup first.")
-    if action == "launch":
+    if action in ("launch", "live"):
         candidates = [out / prefix / exe for prefix in ("", "RelWithDebInfo")
                       for exe in ("parasite-eve-pc", "parasite-eve-pc.exe",
                                   "Parasite Eve.app/Contents/MacOS/Parasite Eve")]
@@ -45,6 +45,10 @@ def profile(name, action):
         home = ROOT / "studio-data" / name
         home.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ, PE_CONFIG_HOME=str(home))
+        if action == "live":
+            live = Path.home() / ".pe-studio-live"
+            live.mkdir(exist_ok=True, mode=0o700)
+            env["PE_DEBUG_CONTROL"] = str(live)
         cache = home / "mods/layeredfs/override_cache.bin"
         if name == "addons" and cache.is_file():
             env["PE_STUDIO_CACHE"] = str(cache)
@@ -102,7 +106,7 @@ def main():
             parser.error("Unknown selection")
         argv = [choices[int(value)-1]]
         if argv[0] in PROFILES:
-            argv.append(input("configure / build / launch / check / test [configure] > ") or "configure")
+            argv.append(input("configure / build / launch / live / check / test [configure] > ") or "configure")
         elif argv[0] in ("layeredfs", "replay", "lighting", "language"):
             argv.append("--help")
     opts = parser.parse_args(argv)
@@ -116,8 +120,8 @@ def main():
         for src in (ROOT, PLAY):
             run("git", "-C", src / "third_party/psyz", *update, "external/SDL")
     elif opts.module in PROFILES:
-        if opts.args not in ([], ["configure"], ["build"], ["launch"], ["check"], ["test"]):
-            parser.error("Choose configure, build, launch, check or test")
+        if opts.args not in ([], ["configure"], ["build"], ["launch"], ["live"], ["check"], ["test"]):
+            parser.error("Choose configure, build, launch, live, check or test")
         profile(opts.module, next(iter(opts.args), "configure"))
     else:
         if opts.module == "layeredfs":

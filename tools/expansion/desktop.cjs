@@ -22,6 +22,50 @@ app.whenReady().then(() => {
       webSecurity: true,
     },
   });
+  const { desktopCapturer, ipcMain } = require("electron");
+  const request = require("./bridge.cjs").createBridge(
+    path.join(app.getPath("home"), ".pe-studio-live"),
+  );
+  ipcMain.handle("live:request", async (event, action, args) => {
+    if (event.senderFrame !== win.webContents.mainFrame)
+      throw Error("Unknown window");
+    try {
+      return { lines: await request(action, args) };
+    } catch (e) {
+      return { error: e.message };
+    }
+  });
+  ses.setDisplayMediaRequestHandler(async (req, done) => {
+    try {
+      if (!req.userGesture || req.frame !== win.webContents.mainFrame)
+        return done({});
+      let sources = await desktopCapturer.getSources({
+        types: ["window"],
+        thumbnailSize: { width: 0, height: 0 },
+      });
+      let games = sources.filter(
+        (x) => /parasite[ _-]*eve/i.test(x.name) && x.name !== win.getTitle(),
+      );
+      if (!games.length) {
+        await dialog.showMessageBox(win, {
+          message: "Open the Parasite Eve game window first.",
+          detail: "Keep the game visible in windowed mode.",
+        });
+        return done({});
+      }
+      let { response } = await dialog.showMessageBox(win, {
+        message: "Choose the game window to show in Studio",
+        detail:
+          "Video stays on this computer. Disc scenes are loaded separately from your game copy.",
+        buttons: ["Cancel", ...games.map((x) => x.name)],
+        cancelId: 0,
+        defaultId: 0,
+      });
+      done(response ? { video: games[response - 1] } : {});
+    } catch {
+      done({});
+    }
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.webContents.on("will-prevent-unload", (event) => {
