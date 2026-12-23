@@ -1,0 +1,10 @@
+import {strict as assert} from 'node:assert';
+import {advanceNpc} from './npc.mjs';
+const npc={x:10,y:10,route:[{x:20,y:10},{x:20,y:20}],walkSpeed:100};
+let state={x:10,y:10,index:0};
+for(let i=0;i<34;i++)state=advanceNpc(npc,state,.01,()=>false);
+assert(Math.hypot(state.x-10,state.y-10)<1,JSON.stringify(state));
+state={x:10,y:10,index:0};
+for(let i=0;i<10;i++)state=advanceNpc(npc,state,.1,(x)=>x>15);
+assert(state.x<=15 && state.y===10,JSON.stringify(state));
+console.log('NPC loop returns to start and respects obstacles');

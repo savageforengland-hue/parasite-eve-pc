@@ -1,4 +1,5 @@
 import { swap } from "./swap.mjs";
+import { advanceNpc } from "./npc.mjs";
 import { compile, dialogueEditor } from "./dialogue.js";
 import { readDisc, display, pickFloor } from "./disc.js";
 import { liveScene } from "./live.js";
@@ -329,6 +330,8 @@ function issues() {
         errors.push(where + "Outside field");
       if (o.kind === "Wall" && (o.w <= 0 || o.h <= 0))
         errors.push(where + "Invalid wall size");
+      if (o.kind === "NPC" && o.route?.some((q) => blocked(a, q.x, q.y)))
+        errors.push(where + "Route point is blocked");
       if (o.kind === "Enemy" && o.hp <= 0)
         errors.push(where + "Invalid enemy HP");
       for (let e of o.events) {
@@ -447,6 +450,33 @@ function verify(v) {
     }
     for (let o of room.objects) {
       if (
+        o.route != null &&
+        (!Array.isArray(o.route) ||
+          o.route.length > 100 ||
+          o.route.some(
+            (q) =>
+              !q ||
+              ![q.x, q.y].every(Number.isFinite) ||
+              q.x < 0 ||
+              q.x > 960 ||
+              q.y < 0 ||
+              q.y > 540,
+          ))
+      )
+        throw Error("Invalid NPC route");
+      if (
+        o.walkSpeed != null &&
+        (!Number.isFinite(o.walkSpeed) || o.walkSpeed < 1 || o.walkSpeed > 300)
+      )
+        throw Error("Invalid NPC walking speed");
+      if (
+        o.npcClip != null &&
+        (!Number.isInteger(o.npcClip) || o.npcClip < 0 || o.npcClip > 10000)
+      )
+        throw Error("Invalid NPC animation");
+      if (o.dialogue != null && typeof o.dialogue !== "string")
+        throw Error("Invalid NPC dialogue");
+      if (
         !Object.hasOwn(colors, o.kind) ||
         o.kind === "Spawn" ||
         ![o.x, o.y].every(Number.isFinite) ||
@@ -548,7 +578,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.6");
+  $("i", panel, "EXPANSION STUDIO   /   0.7");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -1111,6 +1141,139 @@ function blocked(a, x, y) {
     )
   );
 }
+const npcImages = new Map();
+async function loadNpcAsset(asset) {
+  const manager = new T.LoadingManager();
+  manager.setURLModifier((url) => {
+    if (!/^(blob:|data:)/.test(url)) throw Error("Embed model textures first.");
+    return url;
+  });
+  const bytes = awaitBytes(asset.src);
+  if (asset.ext === "glb") {
+    const gltf = await new GLTFLoader(manager).parseAsync(bytes, "");
+    return { root: gltf.scene, clips: gltf.animations };
+  }
+  if (asset.ext === "fbx") {
+    const root = new FBXLoader(manager).parse(bytes, "");
+    return { root, clips: root.animations || [] };
+  }
+  if (asset.ext === "obj")
+    return {
+      root: new OBJLoader(manager).parse(new TextDecoder().decode(bytes)),
+      clips: [],
+    };
+  throw Error("Use a GLB, FBX or OBJ model.");
+}
+async function npcClipOptions(parent, asset, npc) {
+  const note = hint(parent, "Loading model animations…");
+  try {
+    const { root, clips } = await loadNpcAsset(asset);
+    root.traverse((m) => {
+      m.geometry?.dispose();
+      for (const mat of [m.material].flat())
+        if (mat) {
+          mat.map?.dispose();
+          mat.dispose();
+        }
+    });
+    if (!note.isConnected) return;
+    if (clips.length) {
+      const input = field(
+        parent,
+        "NPC animation",
+        npc,
+        "npcClip",
+        clips.map((clip, i) => ({
+          id: i,
+          name: clip.name || "Clip " + (i + 1),
+        })),
+      );
+      note.before(input.parentElement);
+      note.remove();
+    } else note.textContent = "This model has no embedded animation clips.";
+  } catch (e) {
+    if (note.isConnected)
+      note.textContent = "Animation list unavailable: " + e.message;
+  }
+}
+function initNpcImages(room, repaint) {
+  let closed = false;
+  const renderers = [];
+  const npcs = room.objects.filter((o) => o.kind === "NPC" && o.model);
+  for (const npc of npcs) {
+    const asset = p.models.find((m) => m.id === npc.model);
+    if (!asset) continue;
+    loadNpcAsset(asset)
+      .then(({ root, clips }) => {
+        if (closed) {
+          root.traverse((m) => m.geometry?.dispose());
+          return;
+        }
+        const bounds = new T.Box3().setFromObject(root),
+          height = bounds.getSize(new T.Vector3()).y;
+        if (!Number.isFinite(height) || height <= 0)
+          throw Error("Model has no visible height.");
+        const pivot = new T.Group(),
+          center = bounds.getCenter(new T.Vector3());
+        root.position.sub(new T.Vector3(center.x, bounds.min.y, center.z));
+        pivot.add(root);
+        pivot.scale.setScalar(1.6 / height);
+        pivot.rotation.y = ((asset.yaw || 0) * Math.PI) / 180;
+        const scene = new T.Scene();
+        scene.add(pivot, new T.HemisphereLight(0xffffff, 0x777777, 2));
+        const light = new T.DirectionalLight(0xffffff, 1.5);
+        light.position.set(2, 4, 3);
+        scene.add(light);
+        const camera = new T.OrthographicCamera(-1, 1, 2.05, -0.45, 0.01, 100);
+        camera.position.set(0, 1, 5);
+        camera.lookAt(0, 0.8, 0);
+        const renderer = new T.WebGLRenderer({
+          alpha: true,
+          antialias: true,
+          preserveDrawingBuffer: true,
+        });
+        renderer.setSize(176, 220, false);
+        renderer.setClearColor(0, 0);
+        const mixer = new T.AnimationMixer(root);
+        if (clips[npc.npcClip || 0])
+          mixer.clipAction(clips[npc.npcClip || 0]).play();
+        const item = { renderer, root, mixer, ready: true };
+        renderers.push(item);
+        npcImages.set(npc.id, item);
+        renderer.render(scene, camera);
+        repaint();
+        let last = performance.now();
+        item.timer = setInterval(() => {
+          const now = performance.now();
+          mixer.update(Math.min(0.1, (now - last) / 1000));
+          last = now;
+          renderer.render(scene, camera);
+          repaint();
+        }, 80);
+      })
+      .catch((err) => {
+        if (!closed) tip("NPC model preview: " + err.message);
+      });
+  }
+  cleanup.push(() => {
+    closed = true;
+    for (const item of renderers) {
+      clearInterval(item.timer);
+      item.mixer.stopAllAction();
+      item.root.traverse((m) => {
+        m.geometry?.dispose();
+        for (const mat of [m.material].flat())
+          if (mat) {
+            mat.map?.dispose();
+            mat.dispose();
+          }
+      });
+      item.renderer.dispose();
+    }
+    npcImages.clear();
+  });
+}
+let routeEditing = null;
 let walkDrawing = false,
   walkPoints = [],
   walkRoom = null;
@@ -1217,12 +1380,37 @@ function draw(n, a) {
       }
       g.restore();
     }
-    for (let o of [
+    if (!game && obj?.kind === "NPC" && obj.route?.length && a === r) {
+      g.save();
+      g.strokeStyle = "#f2d080";
+      g.lineWidth = 2;
+      g.setLineDash([7, 5]);
+      g.beginPath();
+      g.moveTo(obj.x, obj.y);
+      for (const waypoint of obj.route) g.lineTo(waypoint.x, waypoint.y);
+      g.lineTo(obj.x, obj.y);
+      g.stroke();
+      g.setLineDash([]);
+      obj.route.forEach((point, i) => {
+        g.fillStyle = "#f2d080";
+        g.beginPath();
+        g.arc(point.x, point.y, 10, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = "#20211f";
+        g.font = "bold 11px sans-serif";
+        g.textAlign = "center";
+        g.fillText(String(i + 1), point.x, point.y + 4);
+      });
+      g.restore();
+    }
+    for (let original of [
       ...a.objects,
       game
         ? { kind: "Spawn", name: "You", x: game.x, y: game.y }
         : { kind: "Spawn", name: "Start", x: a.x, y: a.y },
     ]) {
+      const spot = game?.npcPositions?.[original.id];
+      const o = spot ? { ...original, x: spot.x, y: spot.y } : original;
       if (game?.done.has(o.id) || (game && o.kind === "Event" && o.enter))
         continue;
       let c = colors[o.kind];
@@ -1230,7 +1418,10 @@ function draw(n, a) {
       g.translate(o.x, o.y);
       g.fillStyle = c;
       g.strokeStyle = c;
-      if (o.kind === "Wall") {
+      if (o.kind === "NPC" && npcImages.get(o.id)?.ready) {
+        const image = npcImages.get(o.id).renderer.domElement;
+        g.drawImage(image, -44, -100, 88, 110);
+      } else if (o.kind === "Wall") {
         g.fillStyle = "#13212dc0";
         g.fillRect(-o.w / 2, -o.h / 2, o.w, o.h);
         g.strokeRect(-o.w / 2, -o.h / 2, o.w, o.h);
@@ -1254,7 +1445,7 @@ function draw(n, a) {
           6,
         );
       }
-      if (o === obj && !game) {
+      if (original === obj && !game) {
         g.strokeStyle = "white";
         g.lineWidth = 2;
         g.beginPath();
@@ -1276,10 +1467,12 @@ function draw(n, a) {
     }
   }
   paint();
+  initNpcImages(a, paint);
   return { cv, paint };
 }
 function fieldView(mid, right) {
   if (walkRoom !== r.id) {
+    routeEditing = null;
     walkDrawing = false;
     walkPoints = [];
     walkRoom = r.id;
@@ -1424,6 +1617,14 @@ function fieldView(mid, right) {
   cv.onpointerdown = (e) => {
     if (clean) return;
     let [x, y] = pos(e);
+    if (routeEditing && obj?.id === routeEditing) {
+      if (blocked(r, x, y))
+        return tip("Choose a point inside the walk area and away from walls.");
+      edit(() => {
+        (obj.route ??= []).push({ x, y });
+      });
+      return;
+    }
     if (walkDrawing) {
       if (walkPoints.length < 200) walkPoints.push({ x, y });
       paint();
@@ -1462,7 +1663,7 @@ function fieldView(mid, right) {
     }
   };
   cv.onpointerup = cv.onpointercancel = () => {
-    if (walkDrawing) return;
+    if (walkDrawing || routeEditing) return;
     if (moved) queueDraft();
     moved = false;
     drag = null;
@@ -1516,6 +1717,7 @@ function fieldView(mid, right) {
     return;
   }
   h(right, obj.kind);
+  if (routeEditing && routeEditing !== obj.id) routeEditing = null;
   field(right, "Name", obj, "name");
   let xy = $("div", right, null, "cols");
   field(xy, "X", obj, "x");
@@ -1535,7 +1737,55 @@ function fieldView(mid, right) {
       obj.enter ??= false;
       field(right, "Run once on first room entry", obj, "enter");
     }
-    field(right, "Portrait model", obj, "model", none(p.models));
+    if (obj.kind === "NPC") {
+      field(right, "NPC model", obj, "model", none(p.models));
+      obj.dialogue ??= "";
+      field(right, "Dialogue", obj, "dialogue", "textblock");
+      obj.npcClip ??= 0;
+      const asset = p.models.find((m) => m.id === obj.model);
+      if (asset) npcClipOptions(right, asset, obj);
+      obj.walkSpeed ??= 60;
+      const speedInput = field(
+        right,
+        "Walking speed (pixels per second)",
+        obj,
+        "walkSpeed",
+      );
+      speedInput.min = "1";
+      speedInput.max = "300";
+      speedInput.onchange = () => {
+        const value = Number(speedInput.value);
+        if (!Number.isFinite(value) || value < 1 || value > 300) {
+          speedInput.value = obj.walkSpeed;
+          return tip("Walking speed must be between 1 and 300.");
+        }
+        mark();
+        obj.walkSpeed = value;
+        render();
+      };
+      btn(
+        right,
+        routeEditing === obj.id ? "Finish route" : "Draw walking route",
+        () => {
+          routeEditing = routeEditing === obj.id ? null : obj.id;
+          render();
+        },
+      );
+      if (routeEditing === obj.id)
+        hint(
+          right,
+          "Click points on the field. The NPC walks from its starting position through each point and loops back.",
+        );
+      if (obj.route?.length) {
+        hint(right, obj.route.length + " route points");
+        btn(right, "Undo route point", () => edit(() => obj.route.pop()));
+        btn(right, "Clear route", () => edit(() => (obj.route = [])));
+      }
+      hint(
+        right,
+        "Models and walking routes appear in Studio playtests. They do not add NPCs to the native PC game.",
+      );
+    } else field(right, "Portrait model", obj, "model", none(p.models));
     btn(right, "Edit events (" + obj.events.length + ")", () => {
       tab = "Events";
       render();
@@ -2233,7 +2483,10 @@ function playView() {
   }
   let portrait;
   function idle() {
-    portrait?.remove();
+    if (portrait) {
+      portrait.remove();
+      portrait = null;
+    }
     cv.style.transform = "none";
     cv.style.opacity = "1";
     busy = false;
@@ -2250,7 +2503,10 @@ function playView() {
     if (busy) return;
     let next = a.objects
       .filter((o) => o.kind !== "Wall" && !o.enter && !state.done.has(o.id))
-      .map((o) => [o, Math.hypot(o.x - state.x, o.y - state.y)])
+      .map((o) => {
+        const spot = state.npcPositions?.[o.id] || o;
+        return [o, Math.hypot(spot.x - state.x, spot.y - state.y)];
+      })
       .sort((a, b) => a[1] - b[1])[0];
     let o = next?.[1] < 62 ? next[0] : null;
     if (o === focus) return;
@@ -2283,7 +2539,12 @@ function playView() {
       let preview = card(mid);
       preview.style.maxWidth = "300px";
       box.before(preview);
-      modelView(preview, null, model, true);
+      modelView(
+        preview,
+        null,
+        { ...model, clip: o.npcClip ?? model.clip },
+        true,
+      );
       portrait = preview;
     }
     for (let s of o.events) {
@@ -2359,6 +2620,7 @@ function playView() {
       }
       status();
     }
+    if (o.kind === "NPC" && o.dialogue) await prompt(o.dialogue, ["Continue"]);
     if (o.kind === "Door") return go(o.target);
     if (o.kind === "Item") {
       state.bag.add(o.name);
@@ -2414,12 +2676,49 @@ function playView() {
   window.addEventListener("keydown", keydown);
   window.addEventListener("keyup", keyup);
   window.addEventListener("blur", blur);
+  if (
+    !state.npcPositions ||
+    typeof state.npcPositions !== "object" ||
+    Array.isArray(state.npcPositions)
+  )
+    state.npcPositions = {};
+  for (const npc of a.objects.filter((o) => o.kind === "NPC")) {
+    const current = state.npcPositions[npc.id];
+    if (
+      !current ||
+      ![current.x, current.y].every(Number.isFinite) ||
+      !Number.isInteger(current.index) ||
+      current.index < 0 ||
+      current.index > (npc.route?.length || 0) ||
+      blocked(a, current.x, current.y)
+    )
+      state.npcPositions[npc.id] = { x: npc.x, y: npc.y, index: 0 };
+  }
+  let lastNpcTick = performance.now();
   let t = setInterval(() => {
+    const now = performance.now(),
+      dt = (now - lastNpcTick) / 1000;
+    lastNpcTick = now;
     if (busy) return;
+    let npcMoved = false;
+    for (const npc of a.objects.filter(
+      (o) => o.kind === "NPC" && o.route?.length,
+    )) {
+      const old = state.npcPositions[npc.id];
+      const next = advanceNpc(npc, old, dt, (x, y) => blocked(a, x, y));
+      state.npcPositions[npc.id] = next;
+      npcMoved ||= next.x !== old.x || next.y !== old.y;
+    }
     let has = (k, l) => keys.has(k) || keys.has(l),
       x = 4 * (has("d", "arrowright") - has("a", "arrowleft")),
       y = 4 * (has("s", "arrowdown") - has("w", "arrowup"));
-    if (!x && !y) return;
+    if (!x && !y) {
+      if (npcMoved) {
+        paint();
+        near();
+      }
+      return;
+    }
     if (!blocked(a, state.x + x, state.y)) state.x += x;
     if (!blocked(a, state.x, state.y + y)) state.y += y;
     paint();

@@ -1,4 +1,4 @@
-# Expansion Studio 0.6 • Offline desktop preview
+# Expansion Studio 0.7 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -50,3 +50,9 @@ Start the port using Start-Live on the same disc. Open a conversation in game. I
 ## Draw a walkable area
 
 Choose a room, import your own background, and position Start on the floor. Select Draw walk area and click around the allowed floor. Finish area closes the outline and creates a mesh of small triangles. Undo point and Cancel area let you revise it. The outline cannot cross itself and must contain Start. Clear walk area removes the restriction. Save the project to keep it. The walkable area applies in Studio playtests and exported Studio campaigns. It does not change the original game's collision mesh or export a native PC-port field.
+
+## Add an NPC
+
+Import a self-contained GLB, FBX or OBJ in Models. In Field choose + NPC and select the NPC to edit its name, model, dialogue and embedded animation. Choose Draw walking route, click waypoints on the field, then choose Finish route. The route returns to the starting point. Adjust speed, undo points or clear the route. Dialogue appears when the player approaches and interacts. Event commands can add more actions. Save the project to keep the NPC and its imported model.
+
+In Studio playtests, animated NPC models are composited over the background. NPC routes stop at walls or the walkable area. Routes do not automatically avoid obstacles and are not native game scripts. These NPCs do not appear in the PC port. Models, animation clips and dialogue in your projects are supplied by you.
