@@ -9,6 +9,9 @@ fi
 if [ -d "$PWD/Studio-Content/fields" ] && [ -z "${PE_STUDIO_FIELDS:-}" ]; then
     export PE_STUDIO_FIELDS="$PWD/Studio-Content/fields"
 fi
+if [ -f "$PWD/Studio-Content/Studio-Rooms.tsv" ] && [ -z "${PE_STUDIO_ROOMS:-}" ]; then
+    export PE_STUDIO_ROOMS="$PWD/Studio-Content/Studio-Rooms.tsv"
+fi
 if [ -f "$PWD/Studio-Content/Studio-NPCs.tsv" ] && [ -z "${PE_STUDIO_NPCS:-}" ]; then
     export PE_STUDIO_NPCS="$PWD/Studio-Content/Studio-NPCs.tsv"
 fi

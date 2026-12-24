@@ -15,7 +15,7 @@ int pe_studio_door_parse(const char *line, PeStudioDoor *out) {
             if (*end) return 0;
         }
     }
-    if (d.room<1 || d.room>450 || d.target<1 || d.target>450 || d.target==d.room ||
+    if (d.room<1 || d.room>999 || d.target<1 || d.target>999 || d.target==d.room ||
         d.view < -1 || d.view>127 || d.radius<1 || d.radius>2000 ||
         d.x < -32768 || d.x > 32767 || d.y < -32768 || d.y > 32767 ||
         d.z < -32768 || d.z > 32767) return 0;
@@ -23,7 +23,7 @@ int pe_studio_door_parse(const char *line, PeStudioDoor *out) {
 }
 uint32_t pe_studio_door_token(int map, const unsigned char *base32) {
     uint32_t id=0xA8000048u;
-    if (map<1 || map>450 || !base32) return 0;
+    if (map<1 || map>999 || !base32) return 0;
     int digit[]={map/100,map/10%10,map%10};
     for(int i=0;i<3;i++) {
         int k; for(k=0;k<32 && base32[k]!='0'+digit[i];k++) {}

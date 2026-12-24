@@ -3,6 +3,7 @@
 #include "../pe_restored.h"
 #include "pe_studio_route.h"
 #include "pe_studio_doors.h"
+#include "pe_hooks.h"
 #include "pe1/asset_table.h"
 #include "pe1/scene_room.h"
 #include "pe1/field_collision.h"
@@ -29,6 +30,19 @@ static StudioNpc s_rows[LIMIT];
 static int s_count, s_active;
 static PeStudioDoor s_doors[LIMIT];
 static int s_door_count;
+static int s_room_carriers[1000];
+static int *s_module_enabled;
+static int studio_room_template(void *ctx, void *user) {
+    PeHookRoomTemplate *room=ctx; (void)user;
+    if (room && s_module_enabled && *s_module_enabled && room->room>=451 && room->room<=999 && s_room_carriers[room->room])
+        room->carrier=s_room_carriers[room->room];
+    return 0;
+}
+static int studio_has_room(int room) {
+    if (room>=1 && room<=450) return g_RoomSectorTable[room-1].roomSectors!=0;
+    return room>=451 && room<=999 && s_module_enabled && *s_module_enabled && s_room_carriers[room] &&
+        g_RoomSectorTable[s_room_carriers[room]-1].roomSectors!=0;
+}
 
 static int safe_text(const char *s, size_t max) {
     size_t n=strlen(s);
@@ -55,7 +69,7 @@ static int parse_row(char *line, StudioNpc *out) {
     char *route=strchr(separator,'\t');
     if (route) *route++=0;
     if ((route && !pe_studio_route_parse(&a.route,a.x,a.z,route)) || !safe_text(name,63) || !safe_text(separator,256) ||
-        a.room<1 || a.room>450 || a.view < -1 || a.view>127 || a.donor<1 || a.donor>450 ||
+        a.room<1 || a.room>999 || a.view < -1 || a.view>127 || a.donor<1 || a.donor>450 ||
         a.slot<0 || a.slot>255 || a.disc<1 || a.disc>2 || a.x < -32768 || a.x>32767 ||
         a.y < -32768 || a.y>32767 || a.z < -32768 || a.z>32767 || a.yaw<0 || a.yaw>4095 ||
         a.radius<1 || a.radius>2000) return 0;
@@ -66,8 +80,34 @@ static int parse_row(char *line, StudioNpc *out) {
 }
 static void studio_init(const char *mod, int *enabled) {
     const char *path=SDL_getenv("PE_STUDIO_NPCS");
-    (void)enabled;
+    s_module_enabled=enabled;
     s_count=0; s_door_count=0;
+    memset(s_room_carriers,0,sizeof s_room_carriers);
+    const char *rooms=SDL_getenv("PE_STUDIO_ROOMS");
+    if (rooms && *rooms) {
+        FILE *file=pe_file_open(rooms,"rb");
+        if (file) {
+            char line[128]; int line_no=0, bad=0;
+            while (fgets(line,sizeof line,file)) {
+                line_no++;
+                if (line[0]=='#' || line[0]=='\n' || line[0]=='\r') continue;
+                int room; char *cursor=line, *end; long carrier;
+                if (!strchr(line,'\n') && !feof(file)) { bad=1; break; }
+                if (!parse_int(&cursor,&room)) { bad=1; break; }
+                errno=0; carrier=strtol(cursor,&end,10);
+                if (errno || end==cursor) { bad=1; break; }
+                if (*end=='\r') end++;
+                if (*end=='\n') end++;
+                if (*end || room<451 || room>999 || carrier<1 || carrier>450 || s_room_carriers[room]) { bad=1; break; }
+                s_room_carriers[room]=(int)carrier;
+            }
+            if (ferror(file)) bad=1;
+            fclose(file);
+            if (bad) { memset(s_room_carriers,0,sizeof s_room_carriers); pe_mod_log(mod,"Studio rooms invalid at line %d; none loaded",line_no); }
+            else pe_mod_log(mod,"Studio room templates loaded");
+        } else pe_mod_log(mod,"Studio rooms: could not open %s",rooms);
+    }
+    pe_hook_add(PE_HOOK_ROOM_TEMPLATE,studio_room_template,NULL,PE_PRIORITY_NORMAL,mod);
     const char *doors=SDL_getenv("PE_STUDIO_DOORS");
     if (doors && *doors) {
         FILE *file=pe_file_open(doors,"rb");
@@ -166,10 +206,12 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
             PeStudioDoor *door=&s_doors[i];
             if (!pe_studio_door_near(door,room,(int)g_GeomScroll.state.position.groupSelect,x,z)) continue;
             uint32_t token=pe_studio_door_token(door->target,g_Base32CharTable);
-            if (!token || !g_RoomSectorTable[door->target-1].roomSectors) {
+            if (!token || !studio_has_room(door->target)) {
                 pe_mod_log("pe_qol","Studio door target M%03d is unavailable",door->target); return;
             }
-            pe_restored_transfer(token,(uint32_t)room,"studio-door");
+            /* A disc room's entry script understands its real neighbours, not a Studio id. */
+            int previous = room > 450 && room <= 999 ? s_room_carriers[room] : room;
+            pe_restored_transfer(token,(uint32_t)previous,"studio-door");
             return;
         }
     }

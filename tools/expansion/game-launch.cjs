@@ -26,6 +26,7 @@ async function launchBundledGame(gameDir, home, options = {}) {
   const content = path.join(game, "Studio-Content");
   for (const [key, item, kind] of [
     ["PE_STUDIO_FIELDS", "fields", "directory"],
+    ["PE_STUDIO_ROOMS", "Studio-Rooms.tsv", "file"],
     ["PE_STUDIO_NPCS", "Studio-NPCs.tsv", "file"],
     ["PE_STUDIO_DOORS", "Studio-Doors.tsv", "file"],
     ["PE_STUDIO_ENEMIES", "Studio-Battles.tsv", "file"],

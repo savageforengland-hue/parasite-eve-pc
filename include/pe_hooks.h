@@ -134,8 +134,11 @@ typedef enum PeHookId {
                         * that never got to its first frame has one too */
     PE_HOOK_HELD_WEAPON, /* PeHookHeldWeapon: the weapon in Aya's hand is about to be set up, in a battle or
                           * the field; a mod may give it another model and working space of its own */
+    PE_HOOK_ROOM_TEMPLATE, /* PeHookRoomTemplate: optional carrier room for a Studio room */
     PE_HOOK_COUNT
 } PeHookId;
+
+typedef struct PeHookRoomTemplate { int room, carrier; } PeHookRoomTemplate;
 
 typedef enum PeEnemyAiDecisionKind {
     PE_ENEMY_AI_DEFER,

@@ -152,6 +152,7 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_INIT] = "init",
         [PE_HOOK_SCENE_START] = "scene start",
         [PE_HOOK_SCENE_END] = "scene end",
+        [PE_HOOK_ROOM_TEMPLATE] = "room template",
         [PE_HOOK_FRAME] = "frame",
         [PE_HOOK_BATTLE_UPDATE] = "battle update",
         [PE_HOOK_ENEMY_HIT] = "enemy hit",

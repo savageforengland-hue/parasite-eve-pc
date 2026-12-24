@@ -76,7 +76,7 @@ static void studio_restore(void) {
 static void studio_select(void) {
     const char *dir = SDL_getenv("PE_STUDIO_FIELDS");
     int map = pe_room_number(), view = (int)g_GeomScroll.state.position.groupSelect;
-    if (!dir || !*dir || map < 1 || map > 450 || view < 0 || view > 127) {
+    if (!dir || !*dir || map < 1 || map > 999 || view < 0 || view > 127) {
         studio_restore(); s_studio_map = s_studio_view = -1; return;
     }
     if (map == s_studio_map && view == s_studio_view) return;

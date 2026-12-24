@@ -6,6 +6,7 @@ if not exist "%~dp0parasite-eve-pc.exe" (
  exit /b 1
 )
 if not defined PE_STUDIO_FIELDS if exist "%~dp0Studio-Content\fields\" set "PE_STUDIO_FIELDS=%~dp0Studio-Content\fields"
+if not defined PE_STUDIO_ROOMS if exist "%~dp0Studio-Content\Studio-Rooms.tsv" set "PE_STUDIO_ROOMS=%~dp0Studio-Content\Studio-Rooms.tsv"
 if not defined PE_STUDIO_NPCS if exist "%~dp0Studio-Content\Studio-NPCs.tsv" set "PE_STUDIO_NPCS=%~dp0Studio-Content\Studio-NPCs.tsv"
 if not defined PE_STUDIO_DOORS if exist "%~dp0Studio-Content\Studio-Doors.tsv" set "PE_STUDIO_DOORS=%~dp0Studio-Content\Studio-Doors.tsv"
 if not defined PE_STUDIO_ENEMIES if exist "%~dp0Studio-Content\Studio-Battles.tsv" set "PE_STUDIO_ENEMIES=%~dp0Studio-Content\Studio-Battles.tsv"

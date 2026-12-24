@@ -7,10 +7,11 @@ const {installGameContent}=require('./native-install.cjs');
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'studio-install-test-'));
  try {
   const png=Uint8Array.from([137,80,78,71,13,10,26,10,0]);
-  const one={'fields/M002-C000.png':png,'Studio-NPCs.tsv':new TextEncoder().encode('npc'),'Studio-Doors.tsv':new TextEncoder().encode('door')};
+  const one={'fields/M002-C000.png':png,'Studio-Rooms.tsv':new TextEncoder().encode('room'),'Studio-NPCs.tsv':new TextEncoder().encode('npc'),'Studio-Doors.tsv':new TextEncoder().encode('door')};
   let result=await installGameContent(dir,one);assert.equal(result.backup,'');
   assert.equal(await fs.readFile(path.join(dir,'Studio-Content','Studio-NPCs.tsv'),'utf8'),'npc');
   assert.equal(await fs.readFile(path.join(dir,'Studio-Content','Studio-Doors.tsv'),'utf8'),'door');
+  assert.equal(await fs.readFile(path.join(dir,'Studio-Content','Studio-Rooms.tsv'),'utf8'),'room');
   const two={'Studio-Battles.tsv':new TextEncoder().encode('battle')};
   result=await installGameContent(dir,two);assert(result.backup);
   assert.equal(await fs.readFile(path.join(dir,result.backup,'Studio-NPCs.tsv'),'utf8'),'npc');

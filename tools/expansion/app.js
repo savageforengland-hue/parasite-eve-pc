@@ -438,13 +438,28 @@ function exportZip() {
   );
   save(safe(p.title) + ".zip", zipSync(files, { level: 3 }));
 }
+function nativeRoomRef(room) {
+  const source = room.source || room.nativeSource;
+  return source ? { ...source, map: room.nativeVirtual || source.map } : null;
+}
+function nativeRoomsText() {
+  const rows=[], seen=new Set();
+  for (const room of p.rooms.filter(r => r.nativeVirtual)) {
+    const source=room.source || room.nativeSource;
+    if (!Number.isInteger(room.nativeVirtual) || room.nativeVirtual<451 || room.nativeVirtual>999 || !source || !room.bg || !room.nativeSource)
+      throw Error(room.name + " needs a unique room number 451–999, an original disc template and a replacement background.");
+    if (seen.has(room.nativeVirtual)) throw Error("Two Studio rooms use room number " + room.nativeVirtual + ".");
+    seen.add(room.nativeVirtual); rows.push(room.nativeVirtual + "\t" + source.map);
+  }
+  return rows.length ? "# Studio room number and disc template map.\n" + rows.join("\n") + "\n" : "";
+}
 async function nativeBackgroundFiles(required = true) {
   const files = {},
     rooms = p.rooms.filter((room) => room.bg && room.nativeSource);
   if (!rooms.length && required)
     throw Error("Import a background for a linked disc scene first.");
   for (const room of rooms) {
-    const ref = room.nativeSource,
+    const ref = nativeRoomRef(room),
       name = `M${String(ref.map).padStart(3, "0")}-C${String(ref.camera).padStart(3, "0")}.png`;
     if (files[name])
       throw Error("Two rooms target " + name + ". Export them separately.");
@@ -468,8 +483,10 @@ async function nativeBackgroundFiles(required = true) {
 }
 async function exportNativeBackgrounds() {
   const files = await nativeBackgroundFiles();
+  const rooms = nativeRoomsText();
+  if (rooms) files["Studio-Rooms.tsv"] = strToU8(rooms);
   files["README.txt"] = strToU8(
-    "Extract the PNG files to Game/Studio-Content/fields and run Game/Start-Live. The original map, camera and walk mesh remain in use.\n",
+    "Copy the PNG files to Game/Studio-Content/fields. Copy Studio-Rooms.tsv, if present, to Game/Studio-Content. Run Game/Start-Live. Template camera, collision and scripts remain in use.\n",
   );
   save(safe(p.title) + "-native-backgrounds.zip", zipSync(files));
 }
@@ -479,7 +496,7 @@ function nativeNpcsText(required = true) {
     for (const npc of room.objects.filter(
       (o) => o.kind === "NPC" && o.nativeDonor,
     )) {
-      const ref = room.source || room.nativeSource;
+      const ref = nativeRoomRef(room);
       if (!ref) throw Error(room.name + " needs a linked native scene.");
       const donor = { torres: [52, 3], wayne: [48, 2] }[npc.nativeDonor];
       const coords = [
@@ -553,12 +570,13 @@ function exportNativeNpcs() {
 function nativeDoorsText(required = true) {
   const rows = [];
   for (const room of p.rooms) for (const door of room.objects.filter(o => o.kind === "Door" && o.nativeDoor)) {
-    const ref = room.source || room.nativeSource;
+    const ref = nativeRoomRef(room);
     if (!ref) throw Error(door.name + " needs a linked native scene.");
     if (![door.nativeX,door.nativeY,door.nativeZ,door.nativeRadius,door.nativeDestination].every(Number.isInteger) ||
         [door.nativeX,door.nativeY,door.nativeZ].some(n => n < -32768 || n > 32767) ||
-        door.nativeRadius < 1 || door.nativeRadius > 2000 || door.nativeDestination < 1 || door.nativeDestination > 450 || door.nativeDestination === ref.map)
-      throw Error(door.name + " needs a native floor position, radius and a different destination map (1–450).");
+        door.nativeRadius < 1 || door.nativeRadius > 2000 || door.nativeDestination < 1 || door.nativeDestination > 999 || door.nativeDestination === ref.map ||
+        (door.nativeDestination>450 && !p.rooms.some(r => r.nativeVirtual===door.nativeDestination)))
+      throw Error(door.name + " needs a native floor position, radius and a different existing map or Studio room (1–999).");
     rows.push([ref.map,door.nativeAllViews ? -1 : ref.camera,door.nativeX,door.nativeY,door.nativeZ,door.nativeRadius,door.nativeDestination].join("\t"));
   }
   if (rows.length > 128) throw Error("Native exit files can contain at most 128 exits.");
@@ -622,20 +640,22 @@ function exportNativeBattles() {
   save("Studio-Battles.tsv", nativeBattlesText());
 }
 async function gameContentFiles() {
-  const npcs = nativeNpcsText(false),
+  const rooms = nativeRoomsText(),
+    npcs = nativeNpcsText(false),
     doors = nativeDoorsText(false),
     battles = nativeBattlesText(false),
     fields = await nativeBackgroundFiles(false),
     files = {};
   for (const [name, contents] of Object.entries(fields))
     files["fields/" + name] = contents;
+  if (rooms) files["Studio-Rooms.tsv"] = strToU8(rooms);
   if (npcs) files["Studio-NPCs.tsv"] = strToU8(npcs);
   if (doors) files["Studio-Doors.tsv"] = strToU8(doors);
   if (battles) files["Studio-Battles.tsv"] = strToU8(battles);
   if (!Object.keys(files).length)
     throw Error("Choose a native background, NPC, exit or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nBackgrounds replace existing camera views. The original room collision and scripts remain active. Studio-drawn walk areas are for Studio playtests.\n\nExits lead from an existing linked scene to another native room. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Studio playtest routes are separate.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nBackgrounds replace existing camera views. The original room collision and scripts remain active. Studio-drawn walk areas are for Studio playtests.\n\nExperimental Studio rooms use a disc template's camera, collision and scripts; they are not independent game logic. Use a disposable save. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Studio playtest routes are separate.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -806,6 +826,7 @@ function verify(v) {
         throw Error("Invalid record");
     }
   for (let a of v.rooms) {
+    if (a.nativeVirtual != null && (!Number.isInteger(a.nativeVirtual) || a.nativeVirtual<451 || a.nativeVirtual>999)) throw Error("Invalid Studio native room number");
     for (const source of [a.source, a.nativeSource])
       if (
         source &&
@@ -887,7 +908,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.9.4");
+  $("i", panel, "EXPANSION STUDIO   /   0.9.5");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -1628,8 +1649,10 @@ function draw(n, a) {
     img = new Image();
   let decoded,
     problem = "Loading disc view…";
-  if (a.source)
-    resolveScene(a.source)
+  const nativePickView = !game && (nativePicking || nativeRoutePicking) && a.nativeSource;
+  const discView = a.source || nativePickView;
+  if (discView)
+    resolveScene(discView)
       .then((scene) => {
         decoded = scene;
         paint();
@@ -1645,7 +1668,7 @@ function draw(n, a) {
   function paint() {
     g.fillStyle = a.tint;
     g.fillRect(0, 0, 960, 540);
-    if (a.source) {
+    if (discView) {
       if (!decoded) {
         g.fillStyle = "white";
         g.font = "20px system-ui";
@@ -1722,7 +1745,7 @@ function draw(n, a) {
       }
       g.restore();
     }
-    if (!game && obj?.kind === "NPC" && obj.nativeRoute?.length && a === r && a.source) {
+    if (!game && obj?.kind === "NPC" && obj.nativeRoute?.length && a === r && discView) {
       g.save(); g.strokeStyle = "#70d8ec"; g.fillStyle = "#70d8ec"; g.lineWidth = 2;
       g.beginPath(); obj.nativeRoute.forEach((q,i) => i ? g.lineTo(q.screenX,q.screenY) : g.moveTo(q.screenX,q.screenY)); g.stroke();
       obj.nativeRoute.forEach((q,i) => { g.beginPath(); g.arc(q.screenX,q.screenY,8,0,Math.PI*2); g.fill(); g.fillStyle="#102026"; g.font="bold 10px sans-serif"; g.textAlign="center"; g.fillText(String(i+1),q.screenX,q.screenY+3); g.fillStyle="#70d8ec"; }); g.restore();
@@ -1969,7 +1992,7 @@ function fieldView(mid, right) {
     if (clean) return;
     let [x, y] = pos(e);
     if (nativeRoutePicking && obj?.id === nativeRoutePicking) {
-      const current = obj, source = r.source;
+      const current = obj, source = r.source || r.nativeSource;
       if (!source) return tip("Choose the original disc scene first.");
       resolveScene(source).then((scene) => {
         if (obj !== current || nativeRoutePicking !== current.id) return;
@@ -1982,7 +2005,7 @@ function fieldView(mid, right) {
     }
     if (nativePicking && obj?.id === nativePicking) {
       const current = obj,
-        source = r.source;
+        source = r.source || r.nativeSource;
       if (!source) return tip("Choose an original disc scene first.");
       resolveScene(source)
         .then((scene) => {
@@ -2073,6 +2096,19 @@ function fieldView(mid, right) {
     field(right, "Chapter", r, "chapter");
     field(right, "Floor tint", r, "tint", "color");
     field(right, "Ambience", r, "music", none(p.sounds));
+    h(right, "Separate native room (experimental)");
+    const virtualEnabled = !!r.nativeVirtual;
+    const toggle = $("label", right, "Use a separate room number");
+    const check = $("input", toggle); check.type="checkbox"; check.checked=virtualEnabled;
+    check.onchange = () => edit(() => {
+      if (!check.checked) delete r.nativeVirtual;
+      else { const used=new Set(p.rooms.map(a => a.nativeVirtual)); let n=451; while (used.has(n) && n<999) n++; r.nativeVirtual=n; }
+    });
+    if (virtualEnabled) {
+      field(right, "Studio room number (451–999)", r, "nativeVirtual");
+      hint(right, "Choose a disc template and import a background. This experimental room has its own number and Studio content, but uses the template’s camera, collision and original scripts. Test only with a disposable save.");
+    }
+
     btn(right, "Import background", () =>
       pick("image/png,image/jpeg,image/webp", async (f) => {
         let src = await data(f);
@@ -2090,7 +2126,7 @@ function fieldView(mid, right) {
       btn(right, "Export native backgrounds", exportNativeBackgrounds);
       hint(
         right,
-        `Native target M${String(r.nativeSource.map).padStart(3, "0")} · camera ${r.nativeSource.camera + 1}. Native collision and scripts remain those of the original room.`,
+        `Native target M${String(nativeRoomRef(r).map).padStart(3, "0")} · camera ${r.nativeSource.camera + 1}. Native collision and scripts remain those of the original room.`,
       );
     }
     if (p.rooms.length > 1)
@@ -2133,8 +2169,8 @@ function fieldView(mid, right) {
         nativePicking = nativePicking === obj.id ? null : obj.id;
         nativeRoutePicking = null; routeEditing = null; showFloor = !!nativePicking; render();
       });
-      pick.disabled = !r.source;
-      hint(right, r.source ? "Pick a green floor triangle, then press interact near the sparkle in game. Test the destination and story state with a spare save." : "Select the original disc scene to pick the exit position.");
+      pick.disabled = !(r.source || r.nativeSource);
+      hint(right, (r.source || r.nativeSource) ? "Pick a green triangle on the original template floor. The replacement image returns after picking. Test the destination with a spare save." : "Select an original disc scene as the room template first.");
       btn(right, "Export native exits", exportNativeDoors);
     }
   }
@@ -2260,7 +2296,7 @@ function fieldView(mid, right) {
             render();
           },
         );
-        if (!r.source) {
+        if (!(r.source || r.nativeSource)) {
           pick.disabled = true;
           hint(
             right,
@@ -2275,7 +2311,7 @@ function fieldView(mid, right) {
           nativeRoutePicking = nativeRoutePicking === obj.id ? null : obj.id;
           nativePicking = null; routeEditing = null; showFloor = !!nativeRoutePicking; render();
         });
-        routePick.disabled = !r.source || !Number.isInteger(obj.nativeX) || !Number.isInteger(obj.nativeZ);
+        routePick.disabled = !(r.source || r.nativeSource) || !Number.isInteger(obj.nativeX) || !Number.isInteger(obj.nativeZ);
         if (nativeRoutePicking === obj.id) hint(right, "Click up to 16 green floor points in order, then finish. The route loops back to the native start.");
         if (obj.nativeRoute?.length) {
           hint(right, obj.nativeRoute.length + " native route points. Keep each segment on the same floor level.");
@@ -2387,6 +2423,7 @@ function nativeContentView(left, mid, right) {
     "Prepare the changes you want, then install them into the bundled game. You can also save a ZIP for manual installation.",
   );
   const fields = p.rooms.filter((a) => a.bg && a.nativeSource).length;
+  const studioRooms = p.rooms.filter(a => a.nativeVirtual).length;
   const npcs = p.rooms
     .flatMap((a) => a.objects)
     .filter((a) => a.kind === "NPC" && a.nativeDonor).length;
@@ -2394,6 +2431,7 @@ function nativeContentView(left, mid, right) {
   const doors = p.rooms.flatMap(a => a.objects).filter(a => a.kind === "Door" && a.nativeDoor).length;
   const problems = [];
   for (const check of [
+    () => nativeRoomsText(),
     () => nativeNpcsText(false),
     () => nativeDoorsText(false),
     () => nativeBattlesText(false),
@@ -2406,7 +2444,7 @@ function nativeContentView(left, mid, right) {
   }
   const targets = new Set();
   for (const room of p.rooms.filter((a) => a.bg && a.nativeSource)) {
-    const key = room.nativeSource.map + "/" + room.nativeSource.camera;
+    const key = nativeRoomRef(room).map + "/" + room.nativeSource.camera;
     if (targets.has(key))
       problems.push(
         "Two backgrounds target the same map and camera. Choose one for this project.",
@@ -2419,6 +2457,12 @@ function nativeContentView(left, mid, right) {
     for (const message of problems) $("p", warning, message, "danger");
   }
   for (const [title, detail, label, target] of [
+    [
+      "Separate room numbers · " + studioRooms,
+      "Experimental: each room uses a disc template's camera, collision and scripts. Use a disposable save.",
+      "Set up a Studio room",
+      "Field",
+    ],
     [
       "Backgrounds · " + fields,
       "Replace the image for a linked disc scene and camera. The original room and walk mesh stay active.",

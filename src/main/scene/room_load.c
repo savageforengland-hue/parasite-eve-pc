@@ -1067,6 +1067,11 @@ int Scene_LoadRoom(unsigned int roomId)
 
     {
         map = Text_ParseMapNumber((signed char *)name) - 1;
+#ifdef PE_MODS
+        PeHookRoomTemplate studio_room = {map + 1, map + 1};
+        PE_HOOK(PE_HOOK_ROOM_TEMPLATE, &studio_room);
+        map = studio_room.carrier - 1;
+#endif
         if (!PeImage_FindRoom(map, &extents)) return -1;
 #if PE_NATIVE_STATE_CPU_COMPONENTS
         /* Invalidate BEFORE buffers can be overwritten; stale regions must not be read. */
