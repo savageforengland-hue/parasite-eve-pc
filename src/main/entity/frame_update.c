@@ -18,6 +18,7 @@
 #include "pe1/script_queue.h"
 #include "pe_actor_texture_pages.h"
 #include "pe_hooks.h"
+#include "pe1/studio_room.h"
 
 #ifdef PE_MODS
 #include <string.h>
@@ -134,9 +135,16 @@ FieldActor *Scene_LoadMap(u8 *scene, FieldActor *after, int allocateFull)
     for (i = 0; i < 0x38; ++i) actor->pad_0AC[i] = 0;
     for (i = 0; i < 3; ++i) actor->script_node_lists[i] = 0;
 
+#ifdef PE_MODS
+    if (g_StudioField) {
+        actor->script_base = NULL;
+    } else
+#endif
+    {
     table = g_GameState.bank_reset_944[0];
     actor->script_base = table[2 + scene[0]];
     actor->script_node_lists[2] = Script_AllocNode((unsigned int *)actor->script_base, 0);
+    }
     actor->rot_x = 0;
     actor->rot_y = 0;
     actor->rot_z = 0;

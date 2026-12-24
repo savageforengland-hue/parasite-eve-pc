@@ -14,6 +14,41 @@
 #include "pe1/scene_transition.h"
 #include "pe1/script_state.h"
 
+#ifdef PE_MODS
+#include "pe1/studio_room.h"
+#include "pe1/field_collision.h"
+#include "pe1/entity_frame_update.h"
+#include "pe1/field_actor.h"
+
+static void studio_camera(StudioField *field) {
+    GeomStateAddress address, base;
+    GEOM_STATE_OFFSET(address, base, entry_offset_1C, 0);
+    *address.viewport = (CameraViewport){
+        .prefix.gpu = {.geom_screen=field->projection,.half02=4096,.half0A=2896,
+            .half0C=(u16)-2896,.half10=2896,.half12=2896,.word1C=field->depth},
+        .width=320,.height=224,.minX=160,.maxX=160,.minY=112,.maxY=112
+    };
+}
+
+static int studio_start(StudioField *field) {
+    g_CollisionDb=field->floor;
+    g_RegionHeightTable.entries=g_CollisionDb->regions;
+    g_CollisionPlaneTable=NULL;
+    g_SceneDataTable2=g_CollisionDb->rampEdges.pointer;
+    u8 player[2]={0,0};
+    FieldActor *a=Scene_LoadMap(player,NULL,1);
+    if (!a) return -1;
+    a->pos_x=a->base_x=field->x*65536;
+    a->pos_y=a->base_y=0;
+    a->pos_z=a->base_z=field->z*65536;
+    a->collision_face=a->collision_face_mirror=&g_CollisionDb->triangles.xz[field->face];
+    g_GameStateFlags &= ~0x2000u;
+    g_GameState.flags &= ~0xB600u;
+    g_FieldMoveLock=0;
+    Render_SetFadeColour(8);
+    return 0;
+}
+#endif
 RoomFloorY g_RoomFloorY[1];
 
 /* GPU pipeline start-up: voice bank, first room, light matrix and colours,
@@ -106,6 +141,9 @@ int Draw_InitPipeline(void) {
     Boot_SetLightColor(&g_RenderLightingBlock, 2, 0x60, 0x60, 0x60);
 
     one = 1;
+#ifdef PE_MODS
+    if (g_StudioField) studio_camera(g_StudioField);
+#endif
     room_status = Render_PrepareFrame();
     if (room_status < 0) return room_status;
     SetGeomScreen(W(g_RenderProjectionDistance));
@@ -121,6 +159,12 @@ int Draw_InitPipeline(void) {
     }
     if (room_status < 0) return room_status;
 
+#ifdef PE_MODS
+    if (g_StudioField) {
+        if (studio_start(g_StudioField)<0) return -1;
+    } else
+#endif
+    {
     Entity_RelocateSceneData();
     if (g_GameState.flags & 0x40000000) {
         fogSource = g_GameState.bank_reset_950[1];
@@ -129,6 +173,7 @@ int Draw_InitPipeline(void) {
     }
     Render_SetupFogLayer(fogSource);
     Script_DrawSyncAndFlush();
+    }
     FieldFx_ClearScriptSprites();
     g_GlobalFrameCounter[0] = 0;
     g_RoomFloorY->y = 0;

@@ -1,6 +1,6 @@
 # Studio native room work
 
-The current separately numbered rooms are still backed by a disc room. They are not independent: they retain its scene tasks, actors, camera and collision. The work in this document is development infrastructure, not a released game feature.
+Studio 0.10 adds opt-in independent fields on North American Disc 1. See the [authoring instructions](../tools/expansion/README.md#independent-fields-on-north-american-disc-1). Existing two-column room mappings keep the original template behavior.
 
 ## Native floor compilation
 
@@ -8,14 +8,16 @@ The current separately numbered rooms are still backed by a disc room. They are 
 
 `mod-studio-mesh` tests the builder, including a 512-triangle grid and atomic failure. `mod-studio-mesh-engine` exercises the resulting triangles and edge records with the original `Geo_PointInTri` and `Geo_ClipToFloorBoundary` implementations. These checks do not install a new mesh in a running scene.
 
-`tools/expansion/disc.js` exposes the source camera's projection and a tested `unprojectGround` helper. It maps an editor point to an integer world X/Z point on a chosen horizontal plane, including points outside the disc room's walkable triangles. It still uses the disc template's camera. Near the horizon, behind-camera points and out-of-range results are rejected.
+`tools/expansion/disc.js` exposes the source camera's projection and a tested `unprojectGround` helper. It maps an editor point to an integer world X/Z point on a chosen horizontal plane, including points outside the disc room's walkable triangles. Independent fields use the authored projection, fixed-point 45-degree rotation and distance with this helper. The editor compensates for the 960×540 canvas stretching to 320×224.
 
-## Integration still required
+## Runtime
 
-1. Give Studio rooms their own scene bootstrap. `Draw_InitPipeline` relocates the floor and `Script_DrawSyncAndFlush` creates actors from the disc task block. `Scene_LoadMap` allocates Aya and attaches her script from that block. Replacing the block with a self-contained, validated Studio player/bootstrap script is necessary before disc actors and scripts can be removed safely.
-2. Add an independently authored camera, use the same projection in the editor and game, and account for actors, NPC rendering, foreground objects and input direction. The current `unprojectGround` only prepares geometry using an existing camera.
-3. Export editor triangles and a spawn point in a versioned, bounded format. Validate the full room and cross-references atomically. Install the compiled collision database before actor scripts reference floor indices, and retain its memory until the scene has ended. Restore all global collision pointers and invalidate cached actor face pointers across room changes. Do not activate the new mesh if any required actor or spawn cannot be placed safely.
-4. Replace disc room events and script dependencies with a bounded Studio event runtime, including transitions, dialogue, state and save/load semantics. Test actor lifecycle and effects rather than only a single entry/exit path.
-5. Exercise actual movement along triangle edges and outside boundaries in a running disc-backed game, save/reload, repeated room transitions, malformed content and clean uninstallation. Continue warning that current Studio rooms need their template and should use disposable saves until those checks pass.
+Studio-Rooms.tsv uses LF and tab-separated records. A v1 header contains room ID, resource archive 2, projection, distance, spawn X and Z, triangle count and v1. Each following row has three X/Z pairs and f. A malformed manifest disables its mappings. Each compiled floor stays allocated across scene changes. The room hook selects the active data before render preparation. The port resets the pointer on each map load, installs camera zero before render setup and installs the floor before allocating a single type-zero actor without a task node. Disc actor creation, fog setup and script descriptor installation are skipped. The Studio NPC and door modules own field interaction. The resource loader still parses the M002 archive and uses its assets.
 
-No game images, music, model files or other disc assets belong in the compiler, tests or repository.
+Run the two mod-studio mesh tests, tools/expansion/independent_editor_test.py with a Disc 1 image and PNG from its directory, and tests/studio_independent.py from the repository root with Disc 1, a PNG and a disposable output directory. The latter recreates its play subdirectory. An optional fourth argument selects game content exported from Independent-451.json.
+
+## Integration coverage
+
+The Disc 1 chain test takes a disc path, the extracted Independent-451 content folder and a new work directory. It creates an additional test field using the same user-provided art, with a different camera, two floor faces, a different spawn point and no NPCs. After positioning the player at the entrance in M002, it uses directional input and interact for M451 → M452 → M003. The single-room test checks the rendered frame, dialogue log, movement limits, patrol startup and return to a disc room. The wider collision test layout deliberately reaches across the artwork. Subway-451.json is the narrower example for editing.
+
+Use disposable saves. These checks cover an opening Disc 1 route. They do not verify loading a saved game inside a custom field, Disc 2, battles within independent rooms, arbitrary story scripts or general campaign progression.

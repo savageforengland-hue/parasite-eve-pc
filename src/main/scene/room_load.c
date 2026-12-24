@@ -10,6 +10,8 @@
 #endif
 #include "pe1/entity_allocation.h"
 #include "pe_hooks.h"
+#include "pe1/studio_room.h"
+StudioField *g_StudioField;
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1068,6 +1070,7 @@ int Scene_LoadRoom(unsigned int roomId)
     {
         map = Text_ParseMapNumber((signed char *)name) - 1;
 #ifdef PE_MODS
+        g_StudioField = NULL;
         PeHookRoomTemplate studio_room = {map + 1, map + 1};
         PE_HOOK(PE_HOOK_ROOM_TEMPLATE, &studio_room);
         map = studio_room.carrier - 1;
@@ -1266,6 +1269,9 @@ int Scene_LoadRoom(unsigned int roomId)
     for (i = 0; i < directory->scripts >> 22; i++) {
         slot = record[i].source.bytes.slot;
         const void *native = SceneRoom_ResolveScriptDescriptor(map + 1, slot, record[i].u.handlerAddress);
+        #ifdef PE_MODS
+        if (g_StudioField) continue;
+#endif
         SceneRoom_InstallAndResetScriptDescriptor(map + 1, slot, native);
     }
 

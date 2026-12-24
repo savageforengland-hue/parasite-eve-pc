@@ -1,7 +1,7 @@
 import { swap } from "./swap.mjs";
 import { advanceNpc } from "./npc.mjs";
 import { compile, dialogueEditor } from "./dialogue.js";
-import { readDisc, display, pickFloor } from "./disc.js";
+import { readDisc, display, pickFloor, unprojectGround } from "./disc.js";
 import { liveScene } from "./live.js";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -438,7 +438,40 @@ function exportZip() {
   );
   save(safe(p.title) + ".zip", zipSync(files, { level: 3 }));
 }
+function freeNativeNumber() {
+  const used=new Set(p.rooms.map(a=>a.nativeVirtual));
+  for (let n=451;n<=999;n++) if (!used.has(n)) return n;
+  throw Error("All Studio room numbers are in use.");
+}
+function world(room, point, label) {
+  if (label && !room.walkTriangles?.some(t => inWalkTriangle(t,point.x,point.y)))
+    throw Error(room.name + " • Move " + label + " onto the walk mesh.");
+  // Studio stretches a 320×224 field over the whole 960×540 canvas.
+  const k=2896/4096;
+  const scene={width:320,height:224,camera:{projection:room.lens,
+    rotation:[1,0,0,0,k,-k,0,k,k],translation:[0,0,room.depth]}};
+  const q=unprojectGround(scene,480+(Math.min(point.x,959.999)-480)*540/672,
+    Math.min(point.y,539.999),0);
+  if (!q) throw Error(room.name + " • Floor point outside camera range.");
+  return q;
+}
+function fieldRows(room) {
+  if (![room.lens,room.depth].every(Number.isInteger) || room.lens<200 || room.lens>800 ||
+      room.depth<1000 || room.depth>6000) throw Error(room.name+" • Check camera settings.");
+  const mesh=room.walkTriangles;
+  if (!mesh?.length || mesh.length>1024) throw Error(room.name+" • Draw a walk area with 3–18 corners.");
+  const start=world(room,room,"Start");
+  const rows=[[room.nativeVirtual,2,room.lens,room.depth,start.x,start.z,mesh.length,"v1"].join("\t")];
+  for (const tri of mesh) {
+    const [a,b,c]=tri.map(q=>world(room,q));
+    if ((b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x)>=0)
+      throw Error(room.name+" • A floor triangle collapsed. Space corners farther apart.");
+    rows.push([a.x,a.z,b.x,b.z,c.x,c.z,"f"].join("\t"));
+  }
+  return rows;
+}
 function nativeRoomRef(room) {
+  if (room.independent && room.nativeVirtual) return {map:room.nativeVirtual,camera:0};
   const source = room.source || room.nativeSource;
   return source ? { ...source, map: room.nativeVirtual || source.map } : null;
 }
@@ -446,16 +479,21 @@ function nativeRoomsText() {
   const rows=[], seen=new Set();
   for (const room of p.rooms.filter(r => r.nativeVirtual)) {
     const source=room.source || room.nativeSource;
-    if (!Number.isInteger(room.nativeVirtual) || room.nativeVirtual<451 || room.nativeVirtual>999 || !source || !room.bg || !room.nativeSource)
+    if (room.independent && !room.bg) throw Error(room.name+" • Import a background.");
+    if (room.independent && room.objects.filter(o=>o.kind==="NPC" && o.nativeDonor).length>8)
+      throw Error(room.name+" • Choose up to eight native NPCs.");
+    if (!Number.isInteger(room.nativeVirtual) || room.nativeVirtual<451 || room.nativeVirtual>999 || !room.bg || (!room.independent && (!source || !room.nativeSource)))
       throw Error(room.name + " needs a unique room number 451–999, an original disc template and a replacement background.");
     if (seen.has(room.nativeVirtual)) throw Error("Two Studio rooms use room number " + room.nativeVirtual + ".");
-    seen.add(room.nativeVirtual); rows.push(room.nativeVirtual + "\t" + source.map);
+    seen.add(room.nativeVirtual);
+    if (room.independent) rows.push(...fieldRows(room));
+    else rows.push(room.nativeVirtual + "\t" + source.map);
   }
   return rows.length ? "# Studio room number and disc template map.\n" + rows.join("\n") + "\n" : "";
 }
 async function nativeBackgroundFiles(required = true) {
   const files = {},
-    rooms = p.rooms.filter((room) => room.bg && room.nativeSource);
+    rooms = p.rooms.filter((room) => room.bg && (room.nativeSource || room.independent));
   if (!rooms.length && required)
     throw Error("Import a background for a linked disc scene first.");
   for (const room of rooms) {
@@ -486,7 +524,7 @@ async function exportNativeBackgrounds() {
   const rooms = nativeRoomsText();
   if (rooms) files["Studio-Rooms.tsv"] = strToU8(rooms);
   files["README.txt"] = strToU8(
-    "Copy the PNG files to Game/Studio-Content/fields. Copy Studio-Rooms.tsv, if present, to Game/Studio-Content. Run Game/Start-Live. Template camera, collision and scripts remain in use.\n",
+    "Copy the PNG files to Game/Studio-Content/fields. Copy Studio-Rooms.tsv, if present, to Game/Studio-Content. Run Game/Start-Live. Only independent rooms replace camera, collision and scene tasks.\n",
   );
   save(safe(p.title) + "-native-backgrounds.zip", zipSync(files));
 }
@@ -499,7 +537,8 @@ function nativeNpcsText(required = true) {
       const ref = nativeRoomRef(room);
       if (!ref) throw Error(room.name + " needs a linked native scene.");
       const donor = { torres: [52, 3], wayne: [48, 2] }[npc.nativeDonor];
-      const coords = [
+      const pos=room.independent ? world(room,npc,npc.name) : null;
+      const coords = pos ? [pos.x,0,pos.z,npc.nativeYaw,npc.nativeRadius] : [
         npc.nativeX,
         npc.nativeY,
         npc.nativeZ,
@@ -526,7 +565,7 @@ function nativeNpcsText(required = true) {
           npc.name +
             " needs a name and dialogue in plain English characters on one line.",
         );
-      const route = npc.nativeRoute || [];
+      const route = room.independent ? (npc.route || []).map(q=>world(room,q,npc.name+" route")) : npc.nativeRoute || [];
       if (!Array.isArray(route) || route.length > 16 || route.some((q) =>
         !q || ![q.x,q.z].every(Number.isInteger) || [q.x,q.z].some((n) => n < -32768 || n > 32767)))
         throw Error(npc.name + " has an invalid native route. Pick up to 16 floor points.");
@@ -569,7 +608,9 @@ function exportNativeNpcs() {
 }
 function nativeDoorsText(required = true) {
   const rows = [];
-  for (const room of p.rooms) for (const door of room.objects.filter(o => o.kind === "Door" && o.nativeDoor)) {
+  for (const room of p.rooms) for (const item of room.objects.filter(o => o.kind === "Door" && o.nativeDoor)) {
+    const pos=room.independent ? world(room,item,item.name) : null;
+    const door=pos ? {...item,nativeX:pos.x,nativeY:0,nativeZ:pos.z} : item;
     const ref = nativeRoomRef(room);
     if (!ref) throw Error(door.name + " needs a linked native scene.");
     if (![door.nativeX,door.nativeY,door.nativeZ,door.nativeRadius,door.nativeDestination].every(Number.isInteger) ||
@@ -655,7 +696,7 @@ async function gameContentFiles() {
   if (!Object.keys(files).length)
     throw Error("Choose a native background, NPC, exit or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nBackgrounds replace existing camera views. The original room collision and scripts remain active. Studio-drawn walk areas are for Studio playtests.\n\nExperimental Studio rooms use a disc template's camera, collision and scripts; they are not independent game logic. Use a disposable save. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Studio playtest routes are separate.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -826,6 +867,8 @@ function verify(v) {
         throw Error("Invalid record");
     }
   for (let a of v.rooms) {
+    if ((a.independent!=null && typeof a.independent!=="boolean") || (a.independent && !a.nativeVirtual))
+      throw Error("Invalid independent room setting");
     if (a.nativeVirtual != null && (!Number.isInteger(a.nativeVirtual) || a.nativeVirtual<451 || a.nativeVirtual>999)) throw Error("Invalid Studio native room number");
     for (const source of [a.source, a.nativeSource])
       if (
@@ -908,7 +951,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.9.5");
+  $("i", panel, "EXPANSION STUDIO   /   0.10.0");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -1291,6 +1334,15 @@ function render() {
         obj = null;
       }),
     );
+    if (tab==="Field") btn(left,"＋ Independent room",()=> {
+      const n=freeNativeNumber();
+      edit(()=> {
+        r={...room("Field "+n),x:480,y:270,nativeVirtual:n,independent:true,lens:320,depth:2400};
+        p.rooms.push(r);
+        obj=null;
+        clean=false;
+      });
+    });
     h(left, "In this room");
     for (let o of r.objects)
       btn(
@@ -1865,6 +1917,7 @@ function fieldView(mid, right) {
       for (let o of copy.objects) refs.set(o.id, id());
       copy.id = refs.get(r.id);
       copy.name += " copy";
+      if (copy.nativeVirtual) copy.nativeVirtual=freeNativeNumber();
       for (let o of copy.objects) {
         o.id = refs.get(o.id);
         if (o.target === r.id) o.target = copy.id;
@@ -1937,6 +1990,7 @@ function fieldView(mid, right) {
         render();
         return;
       }
+      if (r.independent && walkPoints.length>18) return tip("An independent floor supports up to 18 corners. Undo a point to continue.");
       if (!validWalkArea(walkPoints))
         return tip("Add at least three points around a non-crossing area.");
       if (!inWalkArea(walkPoints, r.x, r.y))
@@ -2101,12 +2155,19 @@ function fieldView(mid, right) {
     const toggle = $("label", right, "Use a separate room number");
     const check = $("input", toggle); check.type="checkbox"; check.checked=virtualEnabled;
     check.onchange = () => edit(() => {
-      if (!check.checked) delete r.nativeVirtual;
-      else { const used=new Set(p.rooms.map(a => a.nativeVirtual)); let n=451; while (used.has(n) && n<999) n++; r.nativeVirtual=n; }
+      if (!check.checked) { delete r.nativeVirtual; delete r.independent; }
+      else r.nativeVirtual=freeNativeNumber();
     });
     if (virtualEnabled) {
       field(right, "Studio room number (451–999)", r, "nativeVirtual");
-      hint(right, "Choose a disc template and import a background. This experimental room has its own number and Studio content, but uses the template’s camera, collision and original scripts. Test only with a disposable save.");
+      r.independent ??= false;
+      field(right,"Independent room",r,"independent");
+      if (r.independent) {
+        r.lens ??= 320; r.depth ??= 2400;
+        field(right,"Focal length (200–800)",r,"lens");
+        field(right,"Camera distance (1000–6000)",r,"depth");
+        hint(right,"Disc 1 • Fixed 45° camera. Import an image and draw a walk area. Drag Start, NPCs and exits onto the floor. Use native exits and disc NPCs. Only dialogue, patrols and exits run in the game.");
+      } else hint(right, "Choose a disc template and import a background. This experimental room has its own number and Studio content, but uses the template’s camera, collision and original scripts. Test only with a disposable save.");
     }
 
     btn(right, "Import background", () =>
@@ -2122,11 +2183,11 @@ function fieldView(mid, right) {
       }),
     );
     if (r.bg) btn(right, "Clear image", () => edit(() => (r.bg = "")));
-    if (r.bg && r.nativeSource) {
+    if (r.bg && (r.nativeSource || r.independent)) {
       btn(right, "Export native backgrounds", exportNativeBackgrounds);
       hint(
         right,
-        `Native target M${String(nativeRoomRef(r).map).padStart(3, "0")} · camera ${r.nativeSource.camera + 1}. Native collision and scripts remain those of the original room.`,
+        r.independent ? "Independent field · " + (r.walkTriangles?.length || 0) + " triangles" : `Native target M${String(nativeRoomRef(r).map).padStart(3, "0")} · camera ${r.nativeSource.camera + 1}. Native collision and scripts remain those of the original room.`,
       );
     }
     if (p.rooms.length > 1)
@@ -2158,6 +2219,11 @@ function fieldView(mid, right) {
     field(right, "Enable native exit", obj, "nativeDoor");
     if (obj.nativeDoor) {
       obj.nativeY ??= 0; obj.nativeRadius ??= 200; obj.nativeDestination ??= 1; obj.nativeAllViews ??= true;
+      if (r.independent) {
+        field(right,"Native interaction radius",obj,"nativeRadius");
+        field(right,"Destination map number",obj,"nativeDestination");
+        hint(right,"Drag the exit marker onto the walk area.");
+      } else {
       if (Number.isInteger(obj.nativeX) && Number.isInteger(obj.nativeZ)) {
         field(right, "Native world X", obj, "nativeX"); field(right, "Native world Z", obj, "nativeZ");
       }
@@ -2171,6 +2237,7 @@ function fieldView(mid, right) {
       });
       pick.disabled = !(r.source || r.nativeSource);
       hint(right, (r.source || r.nativeSource) ? "Pick a green triangle on the original template floor. The replacement image returns after picking. Test the destination with a spare save." : "Select an original disc scene as the room template first.");
+      }
       btn(right, "Export native exits", exportNativeDoors);
     }
   }
@@ -2275,6 +2342,11 @@ function fieldView(mid, right) {
         obj.nativeYaw ??= 0;
         obj.nativeRadius ??= 260;
         obj.nativeAllViews ??= true;
+        if (r.independent) {
+          field(right,"Native facing (0–4095)",obj,"nativeYaw");
+          field(right,"Talk radius",obj,"nativeRadius");
+          hint(right,"Drag the NPC onto the mesh. The game uses the Studio route and idle animation. Use one line of plain English.");
+        } else {
         if (Number.isInteger(obj.nativeX) && Number.isInteger(obj.nativeZ)) {
           field(right, "Native world X", obj, "nativeX");
           field(right, "Native world Z", obj, "nativeZ");
@@ -2318,8 +2390,9 @@ function fieldView(mid, right) {
           btn(right, "Undo native route point", () => edit(() => obj.nativeRoute.pop()));
           btn(right, "Clear native route", () => edit(() => obj.nativeRoute = []));
         }
+        }
         btn(right, "Export native NPCs", exportNativeNpcs);
-        hint(
+        if (!r.independent) hint(
           right,
           "Native NPCs use the selected disc model and its idle animation, including while moving. Native routes use separate floor points. Text must be one line of plain English.",
         );
@@ -2422,7 +2495,7 @@ function nativeContentView(left, mid, right) {
     mid,
     "Prepare the changes you want, then install them into the bundled game. You can also save a ZIP for manual installation.",
   );
-  const fields = p.rooms.filter((a) => a.bg && a.nativeSource).length;
+  const fields = p.rooms.filter((a) => a.bg && (a.nativeSource || a.independent)).length;
   const studioRooms = p.rooms.filter(a => a.nativeVirtual).length;
   const npcs = p.rooms
     .flatMap((a) => a.objects)
@@ -2443,13 +2516,19 @@ function nativeContentView(left, mid, right) {
     }
   }
   const targets = new Set();
-  for (const room of p.rooms.filter((a) => a.bg && a.nativeSource)) {
-    const key = nativeRoomRef(room).map + "/" + room.nativeSource.camera;
+  for (const room of p.rooms.filter((a) => a.bg && (a.nativeSource || a.independent))) {
+    const key = nativeRoomRef(room).map + "/" + nativeRoomRef(room).camera;
     if (targets.has(key))
       problems.push(
         "Two backgrounds target the same map and camera. Choose one for this project.",
       );
     targets.add(key);
+  }
+  for (const a of p.rooms.filter(a=>a.independent)) {
+    if (!a.objects.some(o=>o.kind==="Door" && o.nativeDoor))
+      hint(mid,a.name+" has no native exit. Add a Door and enable its native exit before entering.");
+    if (!p.rooms.some(b=>b!==a && b.objects.some(o=>o.kind==="Door" && o.nativeDoor && o.nativeDestination===a.nativeVirtual)))
+      hint(mid,a.name+" needs an entrance. Point a native exit in another room to "+a.nativeVirtual+".");
   }
   if (problems.length) {
     const warning = card(mid);
@@ -2459,25 +2538,25 @@ function nativeContentView(left, mid, right) {
   for (const [title, detail, label, target] of [
     [
       "Separate room numbers · " + studioRooms,
-      "Experimental: each room uses a disc template's camera, collision and scripts. Use a disposable save.",
+      "Independent rooms use the drawn floor and Studio camera. Legacy rooms keep their template. Test on a spare save.",
       "Set up a Studio room",
       "Field",
     ],
     [
       "Backgrounds · " + fields,
-      "Replace the image for a linked disc scene and camera. The original room and walk mesh stay active.",
+      "Import one still image per independent room or replace an existing disc view.",
       "Choose a disc scene",
       "Disc scenes",
     ],
     [
       "NPCs · " + npcs,
-      "Place a disc-sourced Torres or Wayne with dialogue, and pick an optional native route on the original room floor.",
+      "Add Torres or Wayne and one line of dialogue. In independent rooms, drag the marker and draw its route.",
       "Set up an NPC",
       "Field",
     ],
     [
       "Native exits · " + doors,
-      "Add an interactable exit from a linked scene to another existing game map.",
+      "Connect disc and Studio rooms using the destination map number.",
       "Set up an exit",
       "Field",
     ],
@@ -2522,7 +2601,7 @@ function nativeContentView(left, mid, right) {
   );
   hint(
     right,
-    "Studio walk meshes, custom GLB NPC models and Message actions are not included in native content. See START-HERE for details.",
+    "Independent rooms export the drawn floor, Start, disc NPC dialogue, routes and native exits. GLB actors and general event scripts stay in Studio.",
   );
 }
 function enemyLibrary(left, mid, right) {
@@ -2628,6 +2707,7 @@ function enemyLibrary(left, mid, right) {
       const copy = structuredClone(enemy);
       copy.id = id();
       copy.name += " copy";
+      if (copy.nativeVirtual) copy.nativeVirtual=freeNativeNumber();
       p.enemies.push(copy);
       selected.Enemies = copy.id;
     }),
