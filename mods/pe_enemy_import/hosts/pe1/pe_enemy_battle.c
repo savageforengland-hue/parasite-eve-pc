@@ -34,6 +34,7 @@
 #include "pe_enemy_battle.h"
 #include "../../pe_enemy_build.h"
 #include "../../pe_enemy_pack.h"
+#include "../../pe_enemy_studio.h"
 #include "pe_imp_enemy.h"
 #include "pe_imp_json.h"
 #include "pe_game.h"
@@ -89,6 +90,7 @@ typedef struct PeBattlePack {
     char path[1200];
     PeTexHold texture;
     int height;
+    PeStudioBattle studio;
     int refused;                     /* no room for it: not asked for again until a foe joins with it */
 } PeBattlePack;
 
@@ -101,6 +103,7 @@ typedef struct {
     int blow_done, stagger, last_hp, dead;
     int forms, lift;
     int drawn_frames, tris, hits, damage_done, attacks_started;
+    int studio_cursor, studio_power;
     int event_frame, sounds;         /* last frame whose events ran; sounds played */
     unsigned seen;                   /* bit per role: idle walk hurt die, attack = 1 << 4 */
 } PeFoe;
@@ -238,6 +241,10 @@ static PeBattlePack *pe_load(const char *dir) {
         pe_enemy_pack_free(pack);
         return NULL;
     }
+    memset(&resource->studio,0,sizeof resource->studio);
+    const int studio=pe_studio_battle_read(SDL_getenv("PE_STUDIO_ENEMIES"),pack->name,pack->attacks,&resource->studio);
+    if (studio==1) { pack->hp=resource->studio.hp; pe_mod_log(MOD_ID,"Studio battle rules applied to %s: hp %d, %d actions",pack->name,pack->hp,resource->studio.count); }
+    else if(studio<0)pe_mod_log(MOD_ID,"Studio battle rules for %s invalid; pack unchanged",pack->name);
     snprintf(resource->path, sizeof resource->path, "%s", dir);
     resource->height = pe_pack_height(pack);
     resource->next = NULL;
@@ -256,6 +263,7 @@ int pe_enemy_battle_preview(PeEnemyPack *pack) {
     pe_free_resources();
     PeBattlePack *resource = &s_resources[s_resource_count++];
     resource->pack = *pack;
+    memset(&resource->studio,0,sizeof resource->studio);
     resource->path[0] = 0;
     resource->height = pe_pack_height(pack);
     resource->next = NULL;
@@ -614,6 +622,7 @@ static int pe_transform(PeFoe *f, EnemyCombatant *core) {
     ++f->forms;
     f->resource = next;
     f->attack = f->stagger = 0;
+    f->studio_cursor = f->studio_power = 0;
     f->last_hp = next->pack.hp;
     pe_set_combat_stats(core, &next->pack);
     core->coreFlags &= 0x7FFFFFFFu;
@@ -729,7 +738,7 @@ static void pe_foe_think(PeFoe *f) {
                 core->effect->state = 1;
                 core->effect->effectType = 0;
                 core->effect->category = 0;
-                core->effect->power = (u16)atk->power;
+                core->effect->power = (u16)(f->resource->studio.count ? f->studio_power : atk->power);
                 core->coreFlags = (core->coreFlags & ~(7u << 21)) | 0x80000000u;
                 ayc->stateFlags |= 0x4000;
                 f->hits++;
@@ -748,9 +757,18 @@ static void pe_foe_think(PeFoe *f) {
 
     /* attack when its time bar is full and Aya is in reach of one of its attacks */
     if (pack->attacks && core->curHP >= PE_CHARGE_FULL && abs(diff) < 0x200) {
-        for (int k = 0; k < pack->attacks; ++k) {
-            const int c = (f->attacks_started + k) % pack->attacks;
+        unsigned reachable=0;
+        for(int i=0;i<pack->attacks;i++) if(dist<=pe_reach(pack,i)) reachable |= 1u << i;
+        const PeStudioBattle *rules=&f->resource->studio;
+        int step=rules->count ? pe_studio_battle_next(rules,f->studio_cursor,hp,reachable) : -1;
+        for (int k = 0; k < (rules->count ? (step>=0) : pack->attacks); ++k) {
+            const int c = rules->count ? rules->action[step].index : (f->attacks_started + k) % pack->attacks;
             if (dist <= pe_reach(pack, c)) {
+                if(rules->count) {
+                    f->studio_power=rules->action[step].power;
+                    f->studio_cursor=(step+1)%rules->count;
+                    if(f->attacks_started<4) pe_mod_log(MOD_ID,"Studio attack %d slot %d power %d",step,c,f->studio_power);
+                }
                 f->attack = c + 1;
                 f->blow_done = 0;
                 f->attacks_started++;

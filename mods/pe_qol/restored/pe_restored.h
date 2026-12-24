@@ -103,5 +103,6 @@ void pe_restored_register(const char *mod_id);
 
 /* Built-in cut-content modules */
 extern const PeRestoredModule g_pe_restored_precinct;
+extern const PeRestoredModule g_pe_restored_studio;
 
 #endif

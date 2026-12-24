@@ -1090,6 +1090,9 @@ if(BUILD_TESTING)
     pe_feature_test(encounter ${PROJECT_SOURCE_DIR}/tests/pe_encounter_test.c host/pe_encounter.c)   # random-encounter spots
 endif()
 if(BUILD_TESTING AND "pe_enemy_import" IN_LIST PE_MOD_LIST)
+    add_executable(test-mod-enemy-studio ${PROJECT_SOURCE_DIR}/tests/pe_enemy_studio_test.c pe_enemy_import/pe_enemy_studio.c)
+    target_include_directories(test-mod-enemy-studio PRIVATE pe_enemy_import)
+    add_test(NAME mod-enemy-studio COMMAND test-mod-enemy-studio ${CMAKE_CURRENT_BINARY_DIR}/studio-battle-test.tsv)
     # Imported enemy packs: loading, refusals, posing; with PE_TEST_ENEMY_PACK also a real pack.
     pe_feature_test(enemy-pack ${PROJECT_SOURCE_DIR}/tests/pe_enemy_pack_test.c pe_enemy_import/pe_enemy_pack.c)
     target_include_directories(test-mod-enemy-pack PRIVATE pe_enemy_import)

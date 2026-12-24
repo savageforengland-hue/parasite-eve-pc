@@ -26,6 +26,40 @@ app.whenReady().then(() => {
   const request = require("./bridge.cjs").createBridge(
     path.join(app.getPath("home"), ".pe-studio-live"),
   );
+  ipcMain.handle("game:launch", async (event) => {
+    if (event.senderFrame !== win.webContents.mainFrame)
+      throw Error("Unknown window");
+    try {
+      return await require("./game-launch.cjs").launchBundledGame(
+        path.join(path.dirname(app.getPath("exe")), "Game"),
+        app.getPath("home"),
+      );
+    } catch (e) {
+      return { error: e.message };
+    }
+  });
+  ipcMain.handle("game:install", async (event, files) => {
+    if (event.senderFrame !== win.webContents.mainFrame)
+      throw Error("Unknown window");
+    try {
+      const { response } = await dialog.showMessageBox(win, {
+        type: "question",
+        message: "Install this project’s game content?",
+        detail:
+          "Existing Studio-Content is saved as a backup inside the Game folder. In the game, enable All mods under F1 > Manage mods and restart if needed.",
+        buttons: ["Cancel", "Install"],
+        defaultId: 1,
+        cancelId: 0,
+      });
+      if (response !== 1) return { cancelled: true };
+      return await require("./native-install.cjs").installGameContent(
+        path.join(path.dirname(app.getPath("exe")), "Game"),
+        files,
+      );
+    } catch (e) {
+      return { error: e.message };
+    }
+  });
   ipcMain.handle("live:request", async (event, action, args) => {
     if (event.senderFrame !== win.webContents.mainFrame)
       throw Error("Unknown window");

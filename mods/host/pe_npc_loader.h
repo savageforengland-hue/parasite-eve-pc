@@ -37,6 +37,8 @@ void pe_npc_set_pose(int handle, int x, int y, int z, int yaw);
 
 /* Render all active NPCs matching the current camera group (call on PE_HOOK_FIELD_FOREGROUND). */
 void pe_npc_draw_all(void);
+/* Draw only an owning module’s slots, or all slots if owner is NULL. */
+void pe_npc_draw_owner(const char *owner);
 
 /* Find the nearest active NPC within its talk_radius of (x, z).
  * Pass owner=NULL to search across all mods. Returns handle >= 0, or -1 if none in range. */

@@ -438,6 +438,202 @@ function exportZip() {
   );
   save(safe(p.title) + ".zip", zipSync(files, { level: 3 }));
 }
+async function nativeBackgroundFiles(required = true) {
+  const files = {},
+    rooms = p.rooms.filter((room) => room.bg && room.nativeSource);
+  if (!rooms.length && required)
+    throw Error("Import a background for a linked disc scene first.");
+  for (const room of rooms) {
+    const ref = room.nativeSource,
+      name = `M${String(ref.map).padStart(3, "0")}-C${String(ref.camera).padStart(3, "0")}.png`;
+    if (files[name])
+      throw Error("Two rooms target " + name + ". Export them separately.");
+    const image = new Image();
+    image.src = room.bg;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 240;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, 320, 240);
+    ctx.drawImage(image, 0, 8, 320, 224);
+    const png = await new Promise((resolve) =>
+      canvas.toBlob(resolve, "image/png"),
+    );
+    if (!png) throw Error("Could not create " + name);
+    files[name] = new Uint8Array(await png.arrayBuffer());
+  }
+  return files;
+}
+async function exportNativeBackgrounds() {
+  const files = await nativeBackgroundFiles();
+  files["README.txt"] = strToU8(
+    "Extract the PNG files to Game/Studio-Content/fields and run Game/Start-Live. The original map, camera and walk mesh remain in use.\n",
+  );
+  save(safe(p.title) + "-native-backgrounds.zip", zipSync(files));
+}
+function nativeNpcsText(required = true) {
+  const rows = [];
+  for (const room of p.rooms)
+    for (const npc of room.objects.filter(
+      (o) => o.kind === "NPC" && o.nativeDonor,
+    )) {
+      const ref = room.source || room.nativeSource;
+      if (!ref) throw Error(room.name + " needs a linked native scene.");
+      const donor = { torres: [52, 3], wayne: [48, 2] }[npc.nativeDonor];
+      const coords = [
+        npc.nativeX,
+        npc.nativeY,
+        npc.nativeZ,
+        npc.nativeYaw,
+        npc.nativeRadius,
+      ];
+      if (
+        !donor ||
+        coords.some((n) => !Number.isInteger(n)) ||
+        coords.slice(0, 3).some((n) => n < -32768 || n > 32767) ||
+        npc.nativeYaw < 0 ||
+        npc.nativeYaw > 4095 ||
+        npc.nativeRadius < 1 ||
+        npc.nativeRadius > 2000
+      )
+        throw Error(
+          npc.name + " needs valid native coordinates, yaw and talk radius.",
+        );
+      if (
+        !/^[\x20-\x7e]{1,63}$/.test(npc.name) ||
+        !/^[\x20-\x7e]{1,256}$/.test(npc.dialogue || "")
+      )
+        throw Error(
+          npc.name +
+            " needs a name and dialogue in plain English characters on one line.",
+        );
+      rows.push(
+        [
+          ref.map,
+          npc.nativeAllViews ? -1 : ref.camera,
+          donor[0],
+          donor[1],
+          1,
+          ...coords,
+          npc.name,
+          npc.dialogue,
+        ].join("\t"),
+      );
+    }
+  if (!rows.length && required)
+    throw Error("Choose a native disc model and position for an NPC first.");
+  if (!rows.length) return "";
+  const perMap = new Map();
+  for (const row of rows) {
+    const map = row.split("\t")[0];
+    perMap.set(map, (perMap.get(map) || 0) + 1);
+  }
+  if ([...perMap.values()].some((count) => count > 8))
+    throw Error(
+      "A native scene can have at most eight Studio NPCs. Other mods may use some slots.",
+    );
+  if (rows.length > 128)
+    throw Error("Native NPC files can contain at most 128 entries.");
+  return (
+    "# Studio NPCs. Requires the matching PC port and Disc 1.\n" +
+    rows.join("\n") +
+    "\n"
+  );
+}
+function exportNativeNpcs() {
+  save("Studio-NPCs.tsv", nativeNpcsText());
+}
+function nativeBattlesText(required = true) {
+  const rows = [];
+  for (const enemy of p.enemies.filter((e) => e.nativePack)) {
+    if (
+      !/^[\x20-\x7e]{1,31}$/.test(enemy.nativePack) ||
+      !Number.isInteger(enemy.hp) ||
+      enemy.hp < 1 ||
+      enemy.hp > 1000000 ||
+      enemy.script.length < 1 ||
+      enemy.script.length > 4
+    )
+      throw Error(
+        enemy.name + " needs a native pack name, HP and 1–4 attacks.",
+      );
+    if (
+      enemy.script.some(
+        (a) =>
+          a.op !== "Attack" ||
+          !Number.isInteger(a.nativeIndex) ||
+          a.nativeIndex < 0 ||
+          a.nativeIndex > 3 ||
+          !Number.isInteger(a.value) ||
+          a.value < 0 ||
+          a.value > 65535 ||
+          !Number.isInteger(a.below) ||
+          a.below < 1 ||
+          a.below > 100,
+      )
+    )
+      throw Error(
+        enemy.name +
+          " needs Attack actions with native attack indices and integer power/threshold values. Heal, Wait and Message are Studio-only.",
+      );
+    if (rows.some((r) => r.startsWith(enemy.nativePack + "\t")))
+      throw Error("Each native pack name must be unique.");
+    rows.push(
+      [
+        enemy.nativePack,
+        enemy.hp,
+        enemy.script.length,
+        ...enemy.script.map((a) => [a.nativeIndex, a.value, a.below].join(":")),
+      ].join("\t"),
+    );
+  }
+  if (!rows.length && required)
+    throw Error("Enter a native imported-enemy pack name first.");
+  if (!rows.length) return "";
+  return (
+    "# Studio native enemy attack rules. Existing imported enemy packs are required.\n" +
+    rows.join("\n") +
+    "\n"
+  );
+}
+function exportNativeBattles() {
+  save("Studio-Battles.tsv", nativeBattlesText());
+}
+async function gameContentFiles() {
+  const npcs = nativeNpcsText(false),
+    battles = nativeBattlesText(false),
+    fields = await nativeBackgroundFiles(false),
+    files = {};
+  for (const [name, contents] of Object.entries(fields))
+    files["fields/" + name] = contents;
+  if (npcs) files["Studio-NPCs.tsv"] = strToU8(npcs);
+  if (battles) files["Studio-Battles.tsv"] = strToU8(battles);
+  if (!Object.keys(files).length)
+    throw Error("Choose a native background, NPC or imported enemy first.");
+  files["READ-ME.txt"] = strToU8(
+    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nBackgrounds replace existing camera views. The original room collision and scripts remain active. Studio-drawn walk areas are for Studio playtests.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Studio walking routes are not included.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Only Attack actions are exported. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+  );
+  return files;
+}
+async function exportGameContent() {
+  save(
+    safe(p.title) + "-game-content.zip",
+    zipSync(await gameContentFiles(), { level: 3 }),
+  );
+}
+async function installGameContent() {
+  const result = await window.studioDesktop.installGameContent(
+    await gameContentFiles(),
+  );
+  if (result.error) throw Error(result.error);
+  if (result.cancelled) return;
+  tip(
+    "Installed. Run Game/Start-Live to play." +
+      (result.backup ? " Previous Studio content was backed up." : ""),
+  );
+}
 function awaitBytes(src) {
   return Uint8Array.from(atob(src.split(",")[1]), (c) => c.charCodeAt(0))
     .buffer;
@@ -537,6 +733,22 @@ function verify(v) {
         (!Number.isInteger(o.npcClip) || o.npcClip < 0 || o.npcClip > 10000)
       )
         throw Error("Invalid NPC animation");
+      for (const key of [
+        "nativeX",
+        "nativeY",
+        "nativeZ",
+        "nativeYaw",
+        "nativeRadius",
+      ])
+        if (o[key] != null && !Number.isInteger(o[key]))
+          throw Error("Invalid native NPC coordinate");
+      if (o.nativeAllViews != null && typeof o.nativeAllViews !== "boolean")
+        throw Error("Invalid native NPC camera setting");
+      if (
+        o.nativeDonor != null &&
+        !["", "torres", "wayne"].includes(o.nativeDonor)
+      )
+        throw Error("Invalid native disc model");
       if (o.dialogue != null && typeof o.dialogue !== "string")
         throw Error("Invalid NPC dialogue");
       if (
@@ -566,13 +778,18 @@ function verify(v) {
         throw Error("Invalid record");
     }
   for (let a of v.rooms) {
-    if (
-      a.source &&
-      (!["SLUS_006.62", "SLUS_006.68"].includes(a.source.serial) ||
-        !Number.isInteger(a.source.map) ||
-        !Number.isInteger(a.source.camera))
-    )
-      throw Error("Invalid disc reference");
+    for (const source of [a.source, a.nativeSource])
+      if (
+        source &&
+        (!["SLUS_006.62", "SLUS_006.68"].includes(source.serial) ||
+          !Number.isInteger(source.map) ||
+          source.map < 1 ||
+          source.map > 450 ||
+          !Number.isInteger(source.camera) ||
+          source.camera < 0 ||
+          source.camera > 127)
+      )
+        throw Error("Invalid disc reference");
     if (a.bg && !/^data:image\/(png|jpeg|webp);base64,/.test(a.bg))
       throw Error("Embedded images only");
     for (let o of a.objects)
@@ -642,7 +859,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.8");
+  $("i", panel, "EXPANSION STUDIO   /   0.9.1");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -821,11 +1038,18 @@ function libraryScenes(left, mid, right) {
       btn(right, "Use in selected room", () =>
         edit(() => {
           r.source = temp.source;
+          delete r.nativeSource;
           delete r.walkArea;
           delete r.walkTriangles;
           r.bg = "";
           obj = null;
           tab = "Field";
+        }),
+      );
+      btn(right, "Link as native background target", () =>
+        edit(() => {
+          r.nativeSource = { ...temp.source };
+          tip("Linked " + a.label + " camera " + (v.j + 1) + ".");
         }),
       );
       hint(
@@ -911,6 +1135,7 @@ function render() {
       "Live scene",
       "Events",
       "Campaign",
+      "Game content",
       "Models",
       "Enemies",
       "Music",
@@ -957,6 +1182,7 @@ function render() {
     });
   if (tab === "Disc scenes") return libraryScenes(left, mid, right);
   if (tab === "Enemies") return enemyLibrary(left, mid, right);
+  if (tab === "Game content") return nativeContentView(left, mid, right);
   if (tab === "Live scene")
     return liveScene({
       left,
@@ -1346,6 +1572,7 @@ function initNpcImages(room, repaint) {
     npcImages.clear();
   });
 }
+let nativePicking = null;
 let routeEditing = null;
 let walkDrawing = false,
   walkPoints = [],
@@ -1544,8 +1771,11 @@ function draw(n, a) {
   return { cv, paint };
 }
 function fieldView(mid, right) {
+  if (nativePicking && nativePicking !== obj?.id) nativePicking = null;
+  if (routeEditing && routeEditing !== obj?.id) routeEditing = null;
   if (walkRoom !== r.id) {
     routeEditing = null;
+    nativePicking = null;
     walkDrawing = false;
     walkPoints = [];
     walkRoom = r.id;
@@ -1690,6 +1920,28 @@ function fieldView(mid, right) {
   cv.onpointerdown = (e) => {
     if (clean) return;
     let [x, y] = pos(e);
+    if (nativePicking && obj?.id === nativePicking) {
+      const current = obj,
+        source = r.source;
+      if (!source) return tip("Choose an original disc scene first.");
+      resolveScene(source)
+        .then((scene) => {
+          if (obj !== current || nativePicking !== current.id) return;
+          const point = pickFloor(scene, x, y);
+          if (!point)
+            return tip(
+              "Choose a green walkable triangle on the original scene.",
+            );
+          edit(() => {
+            current.nativeX = Math.round(point.x / 65536);
+            current.nativeZ = Math.round(point.z / 65536);
+            current.nativeY ??= 0;
+            nativePicking = null;
+          });
+        })
+        .catch((e) => tip(e.message));
+      return;
+    }
     if (routeEditing && obj?.id === routeEditing) {
       if (blocked(r, x, y))
         return tip("Choose a point inside the walk area and away from walls.");
@@ -1736,7 +1988,7 @@ function fieldView(mid, right) {
     }
   };
   cv.onpointerup = cv.onpointercancel = () => {
-    if (walkDrawing || routeEditing) return;
+    if (walkDrawing || routeEditing || nativePicking) return;
     if (moved) queueDraft();
     moved = false;
     drag = null;
@@ -1765,6 +2017,7 @@ function fieldView(mid, right) {
       pick("image/png,image/jpeg,image/webp", async (f) => {
         let src = await data(f);
         edit(() => {
+          if (r.source) r.nativeSource = { ...r.source };
           delete r.source;
           delete r.walkArea;
           delete r.walkTriangles;
@@ -1773,6 +2026,13 @@ function fieldView(mid, right) {
       }),
     );
     if (r.bg) btn(right, "Clear image", () => edit(() => (r.bg = "")));
+    if (r.bg && r.nativeSource) {
+      btn(right, "Export native backgrounds", exportNativeBackgrounds);
+      hint(
+        right,
+        `Native target M${String(r.nativeSource.map).padStart(3, "0")} · camera ${r.nativeSource.camera + 1}. Native collision and scripts remain those of the original room.`,
+      );
+    }
     if (p.rooms.length > 1)
       btn(
         right,
@@ -1886,10 +2146,56 @@ function fieldView(mid, right) {
         btn(right, "Undo route point", () => edit(() => obj.route.pop()));
         btn(right, "Clear route", () => edit(() => (obj.route = [])));
       }
-      hint(
-        right,
-        "Models and walking routes appear in Studio playtests. They do not add NPCs to the native PC game.",
-      );
+      h(right, "Native game NPC");
+      obj.nativeDonor ??= "";
+      field(right, "Native disc model", obj, "nativeDonor", [
+        { id: "", name: "— None —" },
+        { id: "torres", name: "Torres · Disc 1" },
+        { id: "wayne", name: "Wayne · Disc 1" },
+      ]);
+      if (obj.nativeDonor) {
+        obj.nativeY ??= 0;
+        obj.nativeYaw ??= 0;
+        obj.nativeRadius ??= 260;
+        obj.nativeAllViews ??= true;
+        if (Number.isInteger(obj.nativeX) && Number.isInteger(obj.nativeZ)) {
+          field(right, "Native world X", obj, "nativeX");
+          field(right, "Native world Z", obj, "nativeZ");
+        }
+        field(right, "Native world height", obj, "nativeY");
+        field(right, "Native facing (0–4095)", obj, "nativeYaw");
+        field(right, "Talk radius", obj, "nativeRadius");
+        field(right, "Show in all camera views", obj, "nativeAllViews");
+        const pick = btn(
+          right,
+          nativePicking === obj.id
+            ? "Cancel native position"
+            : "Pick native floor position",
+          () => {
+            nativePicking = nativePicking === obj.id ? null : obj.id;
+            routeEditing = null;
+            showFloor = !!nativePicking;
+            render();
+          },
+        );
+        if (!r.source) {
+          pick.disabled = true;
+          hint(
+            right,
+            "Switch to the original disc scene to pick its native floor. A replacement background can be linked after picking.",
+          );
+        } else if (nativePicking === obj.id)
+          hint(
+            right,
+            "Click a green triangle on the original floor. Check height in the game.",
+          );
+        btn(right, "Export native NPCs", exportNativeNpcs);
+        hint(
+          right,
+          "Native NPCs use the selected disc model and its idle animation. Studio model and route are not transferred. Text must be one line of plain English.",
+        );
+      } else
+        hint(right, "Studio models and routes appear in Studio playtests.");
     } else if (obj.kind !== "Enemy" || !obj.enemyId)
       field(right, "Portrait model", obj, "model", none(p.models));
     btn(right, "Edit events (" + obj.events.length + ")", () => {
@@ -1979,6 +2285,101 @@ function events(mid, right) {
     );
   btn(right, "▶ Test room", () => start(r.id), "primary");
 }
+function nativeContentView(left, mid, right) {
+  h(left, "Game content");
+  hint(left, "Bring supported changes into the bundled PC game.");
+  $("h2", mid, "Use your work in the game");
+  hint(
+    mid,
+    "Prepare the changes you want, then install them into the bundled game. You can also save a ZIP for manual installation.",
+  );
+  const fields = p.rooms.filter((a) => a.bg && a.nativeSource).length;
+  const npcs = p.rooms
+    .flatMap((a) => a.objects)
+    .filter((a) => a.kind === "NPC" && a.nativeDonor).length;
+  const enemies = p.enemies.filter((a) => a.nativePack).length;
+  const problems = [];
+  for (const check of [
+    () => nativeNpcsText(false),
+    () => nativeBattlesText(false),
+  ]) {
+    try {
+      check();
+    } catch (error) {
+      problems.push(error.message);
+    }
+  }
+  const targets = new Set();
+  for (const room of p.rooms.filter((a) => a.bg && a.nativeSource)) {
+    const key = room.nativeSource.map + "/" + room.nativeSource.camera;
+    if (targets.has(key))
+      problems.push(
+        "Two backgrounds target the same map and camera. Choose one for this project.",
+      );
+    targets.add(key);
+  }
+  if (problems.length) {
+    const warning = card(mid);
+    $("strong", warning, "Before installing");
+    for (const message of problems) $("p", warning, message, "danger");
+  }
+  for (const [title, detail, label, target] of [
+    [
+      "Backgrounds · " + fields,
+      "Replace the image for a linked disc scene and camera. The original room and walk mesh stay active.",
+      "Choose a disc scene",
+      "Disc scenes",
+    ],
+    [
+      "NPCs · " + npcs,
+      "Place a disc-sourced Torres or Wayne on the original room floor, with dialogue and idle animation.",
+      "Set up an NPC",
+      "Field",
+    ],
+    [
+      "Enemy rules · " + enemies,
+      "Change HP and attack order for a matching enemy pack already imported into the game.",
+      "Set up an enemy",
+      "Enemies",
+    ],
+  ]) {
+    const box = card(mid);
+    $("strong", box, title);
+    hint(box, detail);
+    btn(box, label, () => {
+      tab = target;
+      render();
+    });
+  }
+  h(right, "Next steps");
+  if (window.studioDesktop?.installGameContent)
+    btn(
+      right,
+      "Install into bundled game",
+      installGameContent,
+      "primary",
+    ).disabled = !!problems.length || !(fields + npcs + enemies);
+  if (window.studioDesktop?.launchGame)
+    btn(right, "Start bundled game", async () => {
+      const result = await window.studioDesktop.launchGame();
+      if (result.error) throw Error(result.error);
+      tip("Game started. Use your own disc or configured game copy.");
+    });
+  btn(
+    right,
+    "Save game content ZIP",
+    exportGameContent,
+    window.studioDesktop?.installGameContent ? "" : "primary",
+  ).disabled = !!problems.length || !(fields + npcs + enemies);
+  hint(
+    right,
+    "1. Prepare a background, native NPC or native enemy.\n2. Choose Install into bundled game, or save the ZIP and extract it into Game/Studio-Content.\n3. Start the bundled game. The first time, open F1 → Manage mods, turn All mods on and restart. Review the enabled mods, including RE rooms, PE Enhancements and Enemy import as needed.",
+  );
+  hint(
+    right,
+    "Studio walk meshes, custom GLB NPC models and Studio-only battle actions are not included in native content. See START-HERE for details.",
+  );
+}
 function enemyLibrary(left, mid, right) {
   h(left, "Enemy library");
   btn(
@@ -2065,6 +2466,14 @@ function enemyLibrary(left, mid, right) {
   };
   bounded(right, "Maximum HP", enemy, "hp", 1, 1000000);
   field(right, "Drop item", enemy, "reward");
+  h(right, "Native imported enemy");
+  enemy.nativePack ??= "";
+  field(right, "Native pack name", enemy, "nativePack");
+  btn(right, "Export native battle rules", exportNativeBattles);
+  hint(
+    right,
+    "Enter the exact name of an enemy pack already installed in the PC port. Native rules support up to four Attack actions. The pack supplies the model, animations and reach.",
+  );
   hint(
     right,
     "Choose this enemy from a room marker to use the same definition in that encounter.",
@@ -2122,6 +2531,10 @@ function enemyLibrary(left, mid, right) {
       action,
       "name",
     );
+    if (action.op === "Attack" && enemy.nativePack) {
+      action.nativeIndex ??= 0;
+      bounded(box, "Native attack slot (0–3)", action, "nativeIndex", 0, 3);
+    }
     if (action.op === "Attack" || action.op === "Heal") {
       bounded(
         box,

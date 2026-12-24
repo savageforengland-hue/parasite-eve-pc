@@ -49,6 +49,7 @@ int pe_encounter_roll(const unsigned char *code, size_t bytes) { (void)code; (vo
 int pe_npc_spawn(const PeNpcSpec *spec) { (void)spec; return 0; }
 void pe_npc_despawn_owner(const char *owner) { (void)owner; }
 void pe_npc_draw_all(void) {}
+void pe_npc_draw_owner(const char *owner) { (void)owner; }
 int pe_npc_find_near(int x, int z, const char *owner, PeNpcSpec *out) { (void)x; (void)z; (void)owner; (void)out; return -1; }
 const char *pe_npc_name(int handle) { (void)handle; return ""; }
 void pe_restored_door_sparkle(const PeRestoredDoor *door, void *ot, int slot) { (void)door; (void)ot; (void)slot; }

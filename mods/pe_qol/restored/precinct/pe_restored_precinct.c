@@ -345,7 +345,7 @@ static void precinct_foreground(int room, void *ordering, int slot) {
     const PeRestoredDoor *door = open_door(room);
     if (door && s_sparkle) pe_restored_door_sparkle(door, ordering, slot);
     if (s_desk_npc && (room == PE_PRECINCT_M054_ARMORY || room == PE_PRECINCT_M109_ARMORY)) {
-        pe_npc_draw_all();
+        pe_npc_draw_owner("precinct");
     }
 }
 

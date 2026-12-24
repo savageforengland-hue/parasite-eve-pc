@@ -318,12 +318,13 @@ void pe_npc_set_pose(int handle, int x, int y, int z, int yaw) {
     s_slots[handle].spec.yaw = yaw;
 }
 
-void pe_npc_draw_all(void) {
+void pe_npc_draw_owner(const char *owner) {
     int i;
     const int cur_group = (int)g_GeomScroll.state.position.groupSelect;
     for (i = 0; i < PE_NPC_MAX_SLOTS; ++i) {
         NpcSlot *slot = &s_slots[i];
         if (!slot->active || !slot->obj.header) continue;
+        if (owner && (!slot->spec.owner || strcmp(owner, slot->spec.owner))) continue;
         if (slot->spec.view_group >= 0 && slot->spec.view_group != cur_group) continue;
 
         ++slot->anim_tick;
@@ -345,6 +346,8 @@ void pe_npc_draw_all(void) {
         Render_ResetGteScreenOffset();
     }
 }
+
+void pe_npc_draw_all(void) { pe_npc_draw_owner(NULL); }
 
 int pe_npc_find_near(int x, int z, const char *owner, PeNpcSpec *out) {
     int i, best = -1;

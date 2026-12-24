@@ -9,6 +9,7 @@
  * the foreground cutouts are linked at their PRI depths. With ground-floor SCA
  * data, movement advances a separate position in RE2 room coordinates.
  * Desktop only for now. */
+#include <SDL3/SDL.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,6 +61,54 @@ static RenderTexturedQuad s_quads[2][2];               /* per draw slot: left an
 static uint16_t *s_original_picture;
 static RoomMaskPacket *s_masks;
 static size_t s_mask_count;
+/* Optional Studio stills replace one existing map/view. No disc data is bundled.
+ * This leaves the original camera, world collision, scripts and actor simulation in place. */
+static uint16_t *s_studio_original;
+static int s_studio_map = -1, s_studio_view = -1, s_studio_active;
+static void studio_restore(void) {
+    if (s_studio_original) {
+        RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
+        DrawSync(0); LoadImage(&r, s_studio_original); DrawSync(0);
+        free(s_studio_original); s_studio_original = NULL;
+    }
+    s_studio_active = 0;
+}
+static void studio_select(void) {
+    const char *dir = SDL_getenv("PE_STUDIO_FIELDS");
+    int map = pe_room_number(), view = (int)g_GeomScroll.state.position.groupSelect;
+    if (!dir || !*dir || map < 1 || map > 450 || view < 0 || view > 127) {
+        studio_restore(); s_studio_map = s_studio_view = -1; return;
+    }
+    if (map == s_studio_map && view == s_studio_view) return;
+    studio_restore(); s_studio_map = map; s_studio_view = view;
+    char path[4096];
+    int n = snprintf(path, sizeof path, "%s/M%03d-C%03d.png", dir, map, view);
+    if (n < 0 || (size_t)n >= sizeof path) return;
+    SDL_Surface *src = SDL_LoadPNG(path);
+    SDL_Surface *image = src ? SDL_ConvertSurface(src, SDL_PIXELFORMAT_RGBA32) : NULL;
+    SDL_DestroySurface(src);
+    if (!image) return;
+    if (image->w != PIC_W || image->h != PIC_H) {
+        pe_mod_log(MOD_ID,"Studio field %s ignored: expected 320 x 240 pixels",path);
+        SDL_DestroySurface(image); return;
+    }
+    uint16_t *pixels = malloc(PIC_W * PIC_H * sizeof *pixels);
+    s_studio_original = malloc(PIC_W * PIC_H * sizeof *s_studio_original);
+    if (!pixels || !s_studio_original) { free(pixels); free(s_studio_original); s_studio_original=NULL; SDL_DestroySurface(image); return; }
+    for (int y=0; y<PIC_H; ++y) {
+        const uint8_t *row = (const uint8_t *)image->pixels + (size_t)y * image->pitch;
+        for (int x=0; x<PIC_W; ++x) {
+            unsigned r=row[4*x]>>3, g=row[4*x+1]>>3, b=row[4*x+2]>>3;
+            uint16_t c=(uint16_t)(r | g<<5 | b<<10);
+            pixels[y*PIC_W+x]=c ? c : 0x8000;
+        }
+    }
+    SDL_DestroySurface(image);
+    RECT rect = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
+    DrawSync(0); StoreImage(&rect, s_studio_original); DrawSync(0);
+    LoadImage(&rect,pixels); DrawSync(0); free(pixels); s_studio_active=1;
+    pe_mod_log(MOD_ID,"Studio field M%03d camera %d loaded",map,view);
+}
 
 static void free_masks(void) {
     free(s_masks);
@@ -412,7 +461,8 @@ static void link_quad(RenderNativeTag *entry, RenderTexturedQuad *quad) {
 static int on_background(void *ctx, void *user) {
     (void)user;
     PeHookFieldBackground *b = ctx;
-    if (!s_show) return 0;
+    if (!s_show && b->stage == 0) studio_select();
+    if (!s_show && !s_studio_active) return 0;
     if (b->stage == 0) return 1;                       /* skip the PE room's own tiles */
     if (b->slot < 0 || b->slot > 1 || !b->ordering) return 0;
     RenderNativeTag *ordering = b->ordering;
@@ -421,7 +471,7 @@ static int on_background(void *ctx, void *user) {
     picture_quad(&quads[1], PIC_SPLIT, PIC_TOP, PIC_W, PIC_TOP + FIELD_H);
     link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[0]);
     link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[1]);
-    if (s_foreground) {
+    if (s_show && s_foreground) {
         for (size_t i = 0; i < s_mask_count; i++)
             link_quad(&ordering[s_masks[i].depth], &s_masks[i].quad[b->slot]);
     }
@@ -431,6 +481,8 @@ static int on_background(void *ctx, void *user) {
 static int on_scene(void *ctx, void *user) {
     (void)ctx, (void)user;
     /* The new room has already uploaded its own pages. */
+    free(s_studio_original); s_studio_original=NULL; s_studio_active=0;
+    s_studio_map=s_studio_view=-1;
     if (s_masks) DrawSync(0);
     free_masks();
     free(s_original_picture);
@@ -442,6 +494,7 @@ static int on_scene(void *ctx, void *user) {
 }
 
 static void show(void) {
+    studio_restore(); s_studio_map=s_studio_view=-1;
     list_rooms();
     if (!upload()) s_show = 1;
 }
@@ -489,6 +542,7 @@ static int init(void) {
 }
 
 static void shutdown_rooms(void) {
+    studio_restore();
     s_show = 0;
     free_masks();
     free(s_original_picture);

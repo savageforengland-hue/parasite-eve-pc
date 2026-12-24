@@ -40,6 +40,8 @@ with zipfile.ZipFile(args.output, 'a', zipfile.ZIP_DEFLATED, compresslevel=2) as
     z.writestr('ExpansionStudio/OPEN-FIRST.txt',
         'Extract the entire folder. Start ExpansionStudio'+('.exe' if windows else '')+
         ' and choose your North American disc image.\n'
+        'In Studio, open Game content to install supported changes and start the bundled game.\n'
+        'In the game, turn on F1 > Manage mods > All mods and restart if needed.\n'
         'The matching PC port is in Game. Run Game/'+binary+' for ordinary play.\n'
         'For live controls use Game/'+script+' instead. Keep the game running.\n'
         'In Dialogue choose Read recent dialogue after opening a conversation.\n'
