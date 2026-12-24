@@ -16,4 +16,11 @@ with sync_playwright() as pw:
  with p.expect_download() as d:click('Export native battle rules')
  d.value.save_as('/tmp/studio-battles.tsv')
  assert Path('/tmp/studio-battles.tsv').read_text().splitlines()[1]=='Tester\t123\t1\t0:40:100'
+ p.locator('select').filter(has=p.locator('option:text-is("Heal")')).first.select_option(label='Heal')
+ fill('Healing','20');fill('At or below HP %','50')
+ click('＋ Add battle action')
+ p.locator('select').filter(has=p.locator('option:text-is("Heal")')).last.select_option(label='Wait')
+ with p.expect_download() as d:click('Export native battle rules')
+ d.value.save_as('/tmp/studio-support-export.tsv')
+ assert Path('/tmp/studio-support-export.tsv').read_text().splitlines()[1]=='Tester\t123\t2\t-2:20:50\t-1:5:100'
  print('Editor native battle rules export passed')

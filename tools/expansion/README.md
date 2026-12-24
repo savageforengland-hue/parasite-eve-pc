@@ -1,4 +1,4 @@
-# Expansion Studio 0.9.1 • Offline desktop preview
+# Expansion Studio 0.9.2 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -61,7 +61,7 @@ In Studio playtests, animated NPC models are composited over the background. NPC
 
 Import a model in Models. In Enemies create a reusable definition and select its model, animation, maximum HP and drop. Add, reorder or remove battle actions. An action runs after a player turn when the enemy's remaining HP is at or below its threshold. The script loops. Attack uses attack power minus the player's best armor. Heal restores enemy HP up to its maximum. Wait and Message consume a turn.
 
-In Field add an Enemy marker and select the definition. Several markers in different rooms can use the same enemy. Existing projects with room-specific enemy stats keep those stats. Save as reusable enemy converts a room enemy to a definition. Each marker remains a separate encounter. These definitions and battle scripts run in Studio campaigns. They do not alter native PC-port battles or create native enemy packs.
+In Field add an Enemy marker and select the definition. Several markers in different rooms can use the same enemy. Existing projects with room-specific enemy stats keep those stats. Save as reusable enemy converts a room enemy to a definition. Each marker remains a separate encounter. These definitions and battle scripts run in Studio campaigns. Supported actions can also be exported for existing native enemy packs, as described below.
 
 ## Native PC game content
 
@@ -69,6 +69,6 @@ The bundled modified port can load three kinds of optional Studio content. Open 
 
 For a native NPC on an original disc scene, select an NPC, choose Torres or Wayne under Native disc model, pick a position on a green native floor triangle, enter one-line English dialogue, and choose Export native NPCs. Place Studio-NPCs.tsv in Game/Studio-Content. Native NPCs use models and idle animations from Disc 1. Their Studio model, walking route and animation selection do not transfer. Check height and view in the game. Up to eight NPCs may be active at once.
 
-For an enemy imported into the port's F1 > Import system, enter its exact installed pack name in Enemies. Assign an existing native attack slot to each Studio Attack action and choose Export native battle rules. Put Studio-Battles.tsv in Game/Studio-Content. Rules override the matching imported pack's HP and up to four attacks in the F1 fight picker. Native attacks follow their HP thresholds and repeat. The pack provides the model, animations, range and existing battle AI. Heal, Wait, Message and arbitrary Studio battles are not exported.
+For an enemy imported into the port's F1 > Import system, enter its exact installed pack name in Enemies. Assign an existing native attack slot to each Studio Attack action and choose Export native battle rules. Put Studio-Battles.tsv in Game/Studio-Content. Rules override the matching imported pack's HP and up to four actions in the F1 fight picker. Attack, Heal and Wait actions follow their HP thresholds and repeat. Heal restores HP up to the maximum; Wait spends one charged turn. The pack provides the model, animations, range and existing battle AI. Message and arbitrary Studio battles are not exported.
 
 The first time, open F1 > Manage mods in the game, turn All mods on and restart. Review the enabled mods, including RE rooms, PE Enhancements and Enemy import for the content you use. Turning on All mods can also activate other enabled gameplay mods. Run Game/Start-Live to load any of these files. It also enables the local live-control channel. Original discs are not modified. These features replace existing views or add content to existing game scenes. They do not yet create independent native rooms, native NPC walking routes, or a complete expansion campaign.

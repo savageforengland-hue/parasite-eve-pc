@@ -557,15 +557,14 @@ function nativeBattlesText(required = true) {
       enemy.script.length > 4
     )
       throw Error(
-        enemy.name + " needs a native pack name, HP and 1–4 attacks.",
+        enemy.name + " needs a native pack name, HP and 1–4 actions.",
       );
     if (
       enemy.script.some(
         (a) =>
-          a.op !== "Attack" ||
-          !Number.isInteger(a.nativeIndex) ||
-          a.nativeIndex < 0 ||
-          a.nativeIndex > 3 ||
+          !["Attack", "Heal", "Wait"].includes(a.op) ||
+          (a.op === "Attack" &&
+            (!Number.isInteger(a.nativeIndex) || a.nativeIndex < 0 || a.nativeIndex > 3)) ||
           !Number.isInteger(a.value) ||
           a.value < 0 ||
           a.value > 65535 ||
@@ -576,7 +575,7 @@ function nativeBattlesText(required = true) {
     )
       throw Error(
         enemy.name +
-          " needs Attack actions with native attack indices and integer power/threshold values. Heal, Wait and Message are Studio-only.",
+          " needs Attack, Heal or Wait actions with valid integer values. Message is available in Studio playtests.",
       );
     if (rows.some((r) => r.startsWith(enemy.nativePack + "\t")))
       throw Error("Each native pack name must be unique.");
@@ -585,7 +584,7 @@ function nativeBattlesText(required = true) {
         enemy.nativePack,
         enemy.hp,
         enemy.script.length,
-        ...enemy.script.map((a) => [a.nativeIndex, a.value, a.below].join(":")),
+        ...enemy.script.map((a) => [a.op === "Heal" ? -2 : a.op === "Wait" ? -1 : a.nativeIndex, a.value, a.below].join(":")),
       ].join("\t"),
     );
   }
@@ -613,7 +612,7 @@ async function gameContentFiles() {
   if (!Object.keys(files).length)
     throw Error("Choose a native background, NPC or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nBackgrounds replace existing camera views. The original room collision and scripts remain active. Studio-drawn walk areas are for Studio playtests.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Studio walking routes are not included.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Only Attack actions are exported. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nBackgrounds replace existing camera views. The original room collision and scripts remain active. Studio-drawn walk areas are for Studio playtests.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Studio walking routes are not included.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -859,7 +858,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.9.1");
+  $("i", panel, "EXPANSION STUDIO   /   0.9.2");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -2377,7 +2376,7 @@ function nativeContentView(left, mid, right) {
   );
   hint(
     right,
-    "Studio walk meshes, custom GLB NPC models and Studio-only battle actions are not included in native content. See START-HERE for details.",
+    "Studio walk meshes, custom GLB NPC models and Message actions are not included in native content. See START-HERE for details.",
   );
 }
 function enemyLibrary(left, mid, right) {
@@ -2472,7 +2471,7 @@ function enemyLibrary(left, mid, right) {
   btn(right, "Export native battle rules", exportNativeBattles);
   hint(
     right,
-    "Enter the exact name of an enemy pack already installed in the PC port. Native rules support up to four Attack actions. The pack supplies the model, animations and reach.",
+    "Enter the exact name of an enemy pack already installed in the PC port. Native rules support up to four Attack, Heal or Wait actions. Wait spends one charged turn. The pack supplies the model, animations and reach.",
   );
   hint(
     right,

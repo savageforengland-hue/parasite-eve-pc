@@ -761,6 +761,22 @@ static void pe_foe_think(PeFoe *f) {
         for(int i=0;i<pack->attacks;i++) if(dist<=pe_reach(pack,i)) reachable |= 1u << i;
         const PeStudioBattle *rules=&f->resource->studio;
         int step=rules->count ? pe_studio_battle_next(rules,f->studio_cursor,hp,reachable) : -1;
+        if (step >= 0 && rules->action[step].index < 0) {
+            const PeStudioAttack *action = &rules->action[step];
+            if (action->index == PE_STUDIO_HEAL) {
+                int missing = core->hpAliveCap - core->hpAlive;
+                if (missing > 0) core->hpAlive += action->power < missing ? action->power : missing;
+                f->last_hp = core->hpAlive;
+                pe_mod_log(MOD_ID, "Studio heal %d: HP %d", action->power, (int)core->hpAlive);
+            } else {
+                pe_mod_log(MOD_ID, "Studio wait: turn skipped");
+            }
+            f->studio_cursor = (step + 1) % rules->count;
+            core->curHP = 0;
+            pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
+            pe_place_targets(f);
+            return;
+        }
         for (int k = 0; k < (rules->count ? (step>=0) : pack->attacks); ++k) {
             const int c = rules->count ? rules->action[step].index : (f->attacks_started + k) % pack->attacks;
             if (dist <= pe_reach(pack, c)) {

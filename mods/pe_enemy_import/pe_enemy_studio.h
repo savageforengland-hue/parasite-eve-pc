@@ -1,7 +1,9 @@
 #ifndef PE_ENEMY_STUDIO_H
 #define PE_ENEMY_STUDIO_H
-/* Studio-native attack-only scripts for already installed enemy packs. */
+/* Studio-native battle scripts for already installed enemy packs. */
 #define PE_STUDIO_ATTACKS 4
+#define PE_STUDIO_WAIT (-1)
+#define PE_STUDIO_HEAL (-2)
 typedef struct PeStudioAttack { int index, power, below; } PeStudioAttack;
 typedef struct PeStudioBattle { int hp, count; PeStudioAttack action[PE_STUDIO_ATTACKS]; } PeStudioBattle;
 /* 1 matched; 0 no match; -1 invalid matching row. No partial writes. */

@@ -24,7 +24,7 @@ int pe_studio_battle_read(const char *path,const char *name,int available,PeStud
         int good=1;
         for(int i=0;i<tmp.count;i++){
             char end=i==tmp.count-1?'\n':'\t';
-            if(!number(&p,0,available-1,':',&tmp.action[i].index) || !number(&p,0,65535,':',&tmp.action[i].power) || !number(&p,1,100,end,&tmp.action[i].below)){good=0;break;}
+            if(!number(&p,PE_STUDIO_HEAL,available-1,':',&tmp.action[i].index) || !number(&p,0,65535,':',&tmp.action[i].power) || !number(&p,1,100,end,&tmp.action[i].below)){good=0;break;}
         }
         if(good && *p==0){*out=tmp;result=1;}break;
     }
@@ -34,7 +34,9 @@ int pe_studio_battle_next(const PeStudioBattle *rule,int cursor,int hp,unsigned 
     if(!rule || rule->count<1 || rule->count>PE_STUDIO_ATTACKS || rule->hp<1 || cursor<0 || hp<0)return -1;
     for(int i=0;i<rule->count;i++){
         int step=(cursor+i)%rule->count;const PeStudioAttack *a=&rule->action[step];
-        if(a->index>=0 && a->index<PE_STUDIO_ATTACKS && (reachable & (1u<<a->index)) && (long long)hp*100 <= (long long)rule->hp*a->below)return step;
+        if (((a->index == PE_STUDIO_WAIT || a->index == PE_STUDIO_HEAL) ||
+             (a->index >= 0 && a->index < PE_STUDIO_ATTACKS && (reachable & (1u << a->index)))) &&
+            (long long)hp*100 <= (long long)rule->hp*a->below) return step;
     }
     return -1;
 }
