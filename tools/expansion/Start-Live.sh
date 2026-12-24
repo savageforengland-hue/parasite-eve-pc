@@ -12,6 +12,9 @@ fi
 if [ -f "$PWD/Studio-Content/Studio-NPCs.tsv" ] && [ -z "${PE_STUDIO_NPCS:-}" ]; then
     export PE_STUDIO_NPCS="$PWD/Studio-Content/Studio-NPCs.tsv"
 fi
+if [ -f "$PWD/Studio-Content/Studio-Doors.tsv" ] && [ -z "${PE_STUDIO_DOORS:-}" ]; then
+    export PE_STUDIO_DOORS="$PWD/Studio-Content/Studio-Doors.tsv"
+fi
 if [ -f "$PWD/Studio-Content/Studio-Battles.tsv" ] && [ -z "${PE_STUDIO_ENEMIES:-}" ]; then
     export PE_STUDIO_ENEMIES="$PWD/Studio-Content/Studio-Battles.tsv"
 fi

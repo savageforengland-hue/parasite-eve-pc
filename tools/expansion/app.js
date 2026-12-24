@@ -550,6 +550,22 @@ function nativeNpcsText(required = true) {
 function exportNativeNpcs() {
   save("Studio-NPCs.tsv", nativeNpcsText());
 }
+function nativeDoorsText(required = true) {
+  const rows = [];
+  for (const room of p.rooms) for (const door of room.objects.filter(o => o.kind === "Door" && o.nativeDoor)) {
+    const ref = room.source || room.nativeSource;
+    if (!ref) throw Error(door.name + " needs a linked native scene.");
+    if (![door.nativeX,door.nativeY,door.nativeZ,door.nativeRadius,door.nativeDestination].every(Number.isInteger) ||
+        [door.nativeX,door.nativeY,door.nativeZ].some(n => n < -32768 || n > 32767) ||
+        door.nativeRadius < 1 || door.nativeRadius > 2000 || door.nativeDestination < 1 || door.nativeDestination > 450 || door.nativeDestination === ref.map)
+      throw Error(door.name + " needs a native floor position, radius and a different destination map (1–450).");
+    rows.push([ref.map,door.nativeAllViews ? -1 : ref.camera,door.nativeX,door.nativeY,door.nativeZ,door.nativeRadius,door.nativeDestination].join("\t"));
+  }
+  if (rows.length > 128) throw Error("Native exit files can contain at most 128 exits.");
+  if (!rows.length && required) throw Error("Enable a native exit and choose its position first.");
+  return rows.length ? "# Studio exits: source map, camera, X, Y, Z, radius, target map.\n" + rows.join("\n") + "\n" : "";
+}
+function exportNativeDoors() { save("Studio-Doors.tsv", nativeDoorsText()); }
 function nativeBattlesText(required = true) {
   const rows = [];
   for (const enemy of p.enemies.filter((e) => e.nativePack)) {
@@ -607,17 +623,19 @@ function exportNativeBattles() {
 }
 async function gameContentFiles() {
   const npcs = nativeNpcsText(false),
+    doors = nativeDoorsText(false),
     battles = nativeBattlesText(false),
     fields = await nativeBackgroundFiles(false),
     files = {};
   for (const [name, contents] of Object.entries(fields))
     files["fields/" + name] = contents;
   if (npcs) files["Studio-NPCs.tsv"] = strToU8(npcs);
+  if (doors) files["Studio-Doors.tsv"] = strToU8(doors);
   if (battles) files["Studio-Battles.tsv"] = strToU8(battles);
   if (!Object.keys(files).length)
-    throw Error("Choose a native background, NPC or imported enemy first.");
+    throw Error("Choose a native background, NPC, exit or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nBackgrounds replace existing camera views. The original room collision and scripts remain active. Studio-drawn walk areas are for Studio playtests.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Studio playtest routes are separate.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nBackgrounds replace existing camera views. The original room collision and scripts remain active. Studio-drawn walk areas are for Studio playtests.\n\nExits lead from an existing linked scene to another native room. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Studio playtest routes are separate.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -750,6 +768,8 @@ function verify(v) {
       ])
         if (o[key] != null && !Number.isInteger(o[key]))
           throw Error("Invalid native NPC coordinate");
+      if (o.nativeDoor != null && typeof o.nativeDoor !== "boolean") throw Error("Invalid native exit setting");
+      if (o.nativeDestination != null && !Number.isInteger(o.nativeDestination)) throw Error("Invalid native exit destination");
       if (o.nativeAllViews != null && typeof o.nativeAllViews !== "boolean")
         throw Error("Invalid native NPC camera setting");
       if (
@@ -867,7 +887,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.9.3");
+  $("i", panel, "EXPANSION STUDIO   /   0.9.4");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -1047,7 +1067,7 @@ function libraryScenes(left, mid, right) {
         edit(() => {
           const previous = r.source || r.nativeSource;
           if (previous && (previous.map !== temp.source.map || previous.camera !== temp.source.camera)) {
-            for (const npc of r.objects.filter(o => o.kind === "NPC")) {
+            for (const npc of r.objects.filter(o => o.kind === "NPC" || o.kind === "Door")) {
               if (previous.map !== temp.source.map) { delete npc.nativeX; delete npc.nativeZ; }
               delete npc.nativeRoute;
             }
@@ -1065,7 +1085,7 @@ function libraryScenes(left, mid, right) {
         edit(() => {
           const previous = r.source || r.nativeSource;
           if (!r.source && previous && previous.map !== temp.source.map) {
-            for (const npc of r.objects.filter(o => o.kind === "NPC")) {
+            for (const npc of r.objects.filter(o => o.kind === "NPC" || o.kind === "Door")) {
               delete npc.nativeX; delete npc.nativeZ; delete npc.nativeRoute;
             }
           }
@@ -2095,8 +2115,29 @@ function fieldView(mid, right) {
   let xy = $("div", right, null, "cols");
   field(xy, "X", obj, "x");
   field(xy, "Y", obj, "y");
-  if (obj.kind === "Door")
+  if (obj.kind === "Door") {
     field(right, "Destination", obj, "target", none(p.rooms));
+    h(right, "Native game exit");
+    obj.nativeDoor ??= false;
+    field(right, "Enable native exit", obj, "nativeDoor");
+    if (obj.nativeDoor) {
+      obj.nativeY ??= 0; obj.nativeRadius ??= 200; obj.nativeDestination ??= 1; obj.nativeAllViews ??= true;
+      if (Number.isInteger(obj.nativeX) && Number.isInteger(obj.nativeZ)) {
+        field(right, "Native world X", obj, "nativeX"); field(right, "Native world Z", obj, "nativeZ");
+      }
+      field(right, "Native marker height", obj, "nativeY");
+      field(right, "Native interaction radius", obj, "nativeRadius");
+      field(right, "Destination map number", obj, "nativeDestination");
+      field(right, "Show exit in all camera views", obj, "nativeAllViews");
+      const pick = btn(right, nativePicking === obj.id ? "Cancel native exit position" : "Pick native exit position", () => {
+        nativePicking = nativePicking === obj.id ? null : obj.id;
+        nativeRoutePicking = null; routeEditing = null; showFloor = !!nativePicking; render();
+      });
+      pick.disabled = !r.source;
+      hint(right, r.source ? "Pick a green floor triangle, then press interact near the sparkle in game. Test the destination and story state with a spare save." : "Select the original disc scene to pick the exit position.");
+      btn(right, "Export native exits", exportNativeDoors);
+    }
+  }
   if (obj.kind === "Wall") {
     field(right, "Width", obj, "w");
     field(right, "Depth", obj, "h");
@@ -2350,9 +2391,11 @@ function nativeContentView(left, mid, right) {
     .flatMap((a) => a.objects)
     .filter((a) => a.kind === "NPC" && a.nativeDonor).length;
   const enemies = p.enemies.filter((a) => a.nativePack).length;
+  const doors = p.rooms.flatMap(a => a.objects).filter(a => a.kind === "Door" && a.nativeDoor).length;
   const problems = [];
   for (const check of [
     () => nativeNpcsText(false),
+    () => nativeDoorsText(false),
     () => nativeBattlesText(false),
   ]) {
     try {
@@ -2389,6 +2432,12 @@ function nativeContentView(left, mid, right) {
       "Field",
     ],
     [
+      "Native exits · " + doors,
+      "Add an interactable exit from a linked scene to another existing game map.",
+      "Set up an exit",
+      "Field",
+    ],
+    [
       "Enemy rules · " + enemies,
       "Change HP and set attack, heal and wait actions for a matching imported enemy pack.",
       "Set up an enemy",
@@ -2410,7 +2459,7 @@ function nativeContentView(left, mid, right) {
       "Install into bundled game",
       installGameContent,
       "primary",
-    ).disabled = !!problems.length || !(fields + npcs + enemies);
+    ).disabled = !!problems.length || !(fields + npcs + enemies + doors);
   if (window.studioDesktop?.launchGame)
     btn(right, "Start bundled game", async () => {
       const result = await window.studioDesktop.launchGame();
@@ -2422,10 +2471,10 @@ function nativeContentView(left, mid, right) {
     "Save game content ZIP",
     exportGameContent,
     window.studioDesktop?.installGameContent ? "" : "primary",
-  ).disabled = !!problems.length || !(fields + npcs + enemies);
+  ).disabled = !!problems.length || !(fields + npcs + enemies + doors);
   hint(
     right,
-    "1. Prepare a background, native NPC or native enemy.\n2. Choose Install into bundled game, or save the ZIP and extract it into Game/Studio-Content.\n3. Start the bundled game. The first time, open F1 → Manage mods, turn All mods on and restart. Review the enabled mods, including RE rooms, PE Enhancements and Enemy import as needed.",
+    "1. Prepare a background, native NPC, exit or native enemy.\n2. Choose Install into bundled game, or save the ZIP and extract it into Game/Studio-Content.\n3. Start the bundled game. The first time, open F1 → Manage mods, turn All mods on and restart. Review the enabled mods, including RE rooms, PE Enhancements and Enemy import as needed.",
   );
   hint(
     right,

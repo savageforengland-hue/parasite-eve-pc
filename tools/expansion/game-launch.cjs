@@ -27,6 +27,7 @@ async function launchBundledGame(gameDir, home, options = {}) {
   for (const [key, item, kind] of [
     ["PE_STUDIO_FIELDS", "fields", "directory"],
     ["PE_STUDIO_NPCS", "Studio-NPCs.tsv", "file"],
+    ["PE_STUDIO_DOORS", "Studio-Doors.tsv", "file"],
     ["PE_STUDIO_ENEMIES", "Studio-Battles.tsv", "file"],
   ]) {
     if (env[key]) continue;

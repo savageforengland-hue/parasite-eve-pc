@@ -2,6 +2,9 @@
  * NPC geometry and idle animations come from the player's own game disc. */
 #include "../pe_restored.h"
 #include "pe_studio_route.h"
+#include "pe_studio_doors.h"
+#include "pe1/asset_table.h"
+#include "pe1/scene_room.h"
 #include "pe1/field_collision.h"
 #include "pe_npc_loader.h"
 #include "pe1/geom_state.h"
@@ -24,6 +27,8 @@ typedef struct StudioNpc {
 } StudioNpc;
 static StudioNpc s_rows[LIMIT];
 static int s_count, s_active;
+static PeStudioDoor s_doors[LIMIT];
+static int s_door_count;
 
 static int safe_text(const char *s, size_t max) {
     size_t n=strlen(s);
@@ -62,7 +67,25 @@ static int parse_row(char *line, StudioNpc *out) {
 static void studio_init(const char *mod, int *enabled) {
     const char *path=SDL_getenv("PE_STUDIO_NPCS");
     (void)enabled;
-    s_count=0;
+    s_count=0; s_door_count=0;
+    const char *doors=SDL_getenv("PE_STUDIO_DOORS");
+    if (doors && *doors) {
+        FILE *file=pe_file_open(doors,"rb");
+        if (file) {
+            char line[256]; int row=0;
+            while (fgets(line,sizeof line,file)) {
+                row++;
+                if (line[0]=='#' || line[0]=='\n' || line[0]=='\r') continue;
+                if (!strchr(line,'\n') && !feof(file)) { pe_mod_log(mod,"Studio doors: line %d too long",row); break; }
+                PeStudioDoor entry;
+                if (!pe_studio_door_parse(line,&entry)) { pe_mod_log(mod,"Studio doors: invalid line %d",row); continue; }
+                if (s_door_count==LIMIT) { pe_mod_log(mod,"Studio doors: maximum %d entries",LIMIT); break; }
+                s_doors[s_door_count++]=entry;
+            }
+            fclose(file);
+            pe_mod_log(mod,"Studio doors: %d entries loaded",s_door_count);
+        } else pe_mod_log(mod,"Studio doors: could not open %s",doors);
+    }
     if (!path || !*path) return;
     FILE *f=pe_file_open(path,"rb");
     if (!f) { pe_mod_log(mod,"Studio NPCs: could not open %s",path); return; }
@@ -135,13 +158,31 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
         if (pe_npc_find_near(x,z,OWNER,&npc)>=0 && npc.dialogue && (npc.view_group<0 || npc.view_group==(int)g_GeomScroll.state.position.groupSelect)) {
             int shown=pe_restored_text_show(npc.dialogue);
             pe_mod_log("pe_qol","Studio NPC %s dialogue %s",npc.name,shown ? "opened" : "unavailable");
+            if (shown) return;
+        }
+    }
+    if (pressed & PE_RESTORED_BTN_CROSS) {
+        for (int i=0;i<s_door_count;i++) {
+            PeStudioDoor *door=&s_doors[i];
+            if (!pe_studio_door_near(door,room,(int)g_GeomScroll.state.position.groupSelect,x,z)) continue;
+            uint32_t token=pe_studio_door_token(door->target,g_Base32CharTable);
+            if (!token || !g_RoomSectorTable[door->target-1].roomSectors) {
+                pe_mod_log("pe_qol","Studio door target M%03d is unavailable",door->target); return;
+            }
+            pe_restored_transfer(token,(uint32_t)room,"studio-door");
+            return;
         }
     }
 }
 static void studio_foreground(int room,void *ordering,int slot) {
     (void)room;(void)ordering;(void)slot;
     if(s_active)pe_npc_draw_owner(OWNER);
+    for (int i=0;i<s_door_count;i++) {
+        const PeStudioDoor *d=&s_doors[i];
+        if (d->room!=room || (d->view>=0 && d->view!=(int)g_GeomScroll.state.position.groupSelect)) continue;
+        pe_studio_door_draw(d,ordering,slot,i);
+    }
 }
 const PeRestoredModule g_pe_restored_studio={.id="studio_npcs",.label="Studio NPCs",
-    .description="Load disc-sourced Studio NPCs from PE_STUDIO_NPCS, if configured.",.default_enabled=1,
+    .description="Load Studio NPCs and room exits, if configured.",.default_enabled=1,
     .init=studio_init,.on_scene_start=studio_scene,.on_frame=studio_frame,.on_foreground=studio_foreground};

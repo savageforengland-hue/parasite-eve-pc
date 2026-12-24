@@ -1,4 +1,4 @@
-# Expansion Studio 0.9.3 • Offline desktop preview
+# Expansion Studio 0.9.4 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -68,6 +68,8 @@ In Field add an Enemy marker and select the definition. Several markers in diffe
 The bundled modified port can load three kinds of optional Studio content. Open Game content and choose Install into bundled game to install prepared files together, then choose Start bundled game. Existing Studio content is moved to a dated backup inside Game. You can also save a ZIP and install it manually. On the Field tab, import a background from an original disc scene and choose Export native backgrounds. Extract the PNG files to Game/Studio-Content/fields. Existing projects with imported images can link a target by selecting a disc scene and choosing Link as native background target. The image replaces that map and camera view on either disc. The original room, camera, walk mesh and story scripts remain in use. A single image has no native animated layers or foreground masks.
 
 For a native NPC on an original disc scene, select an NPC, choose Torres or Wayne under Native disc model, pick a position on a green native floor triangle, enter one-line English dialogue, and choose Export native NPCs. Place Studio-NPCs.tsv in Game/Studio-Content. Native NPCs use models and idle animations from Disc 1. Pick native route points on the original scene and finish the route. The NPC follows them and loops back to its start, stopping if a step leaves the native floor. Movement uses its idle animation and fixed height. Keep route segments on one floor level and check them in game. Studio models, playtest routes and animation selections do not transfer. Up to eight NPCs may be active at once.
+
+For a native exit, select an original disc scene, add a Door, enable Native game exit, choose a different destination map number and pick the exit position on a green floor triangle. Install the Game content and press interact near the sparkle. The destination is an existing game room. Its original entry scripts and story state determine the spawn and behavior, so test a new exit with a disposable save. Native exits do not yet create new rooms.
 
 For an enemy imported into the port's F1 > Import system, enter its exact installed pack name in Enemies. Assign an existing native attack slot to each Studio Attack action and choose Export native battle rules. Put Studio-Battles.tsv in Game/Studio-Content. Rules override the matching imported pack's HP and up to four actions in the F1 fight picker. Attack, Heal and Wait actions follow their HP thresholds and repeat. Heal restores HP up to the maximum; Wait spends one charged turn. The pack provides the model, animations, range and existing battle AI. Message and arbitrary Studio battles are not exported.
 
