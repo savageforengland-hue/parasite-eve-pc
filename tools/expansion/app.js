@@ -509,6 +509,10 @@ function nativeNpcsText(required = true) {
           npc.name +
             " needs a name and dialogue in plain English characters on one line.",
         );
+      const route = npc.nativeRoute || [];
+      if (!Array.isArray(route) || route.length > 16 || route.some((q) =>
+        !q || ![q.x,q.z].every(Number.isInteger) || [q.x,q.z].some((n) => n < -32768 || n > 32767)))
+        throw Error(npc.name + " has an invalid native route. Pick up to 16 floor points.");
       rows.push(
         [
           ref.map,
@@ -519,6 +523,7 @@ function nativeNpcsText(required = true) {
           ...coords,
           npc.name,
           npc.dialogue,
+          ...(route.length ? [route.map((q) => `${q.x},${q.z}`).join(";")] : []),
         ].join("\t"),
       );
     }
@@ -612,7 +617,7 @@ async function gameContentFiles() {
   if (!Object.keys(files).length)
     throw Error("Choose a native background, NPC or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nBackgrounds replace existing camera views. The original room collision and scripts remain active. Studio-drawn walk areas are for Studio playtests.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Studio walking routes are not included.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nBackgrounds replace existing camera views. The original room collision and scripts remain active. Studio-drawn walk areas are for Studio playtests.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Studio playtest routes are separate.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -722,6 +727,10 @@ function verify(v) {
           ))
       )
         throw Error("Invalid NPC route");
+      if (o.nativeRoute != null && (!Array.isArray(o.nativeRoute) || o.nativeRoute.length > 16 ||
+        o.nativeRoute.some(q => !q || ![q.x,q.z].every(Number.isInteger) || [q.x,q.z].some(n => n < -32768 || n > 32767) ||
+          ![q.screenX,q.screenY].every(Number.isFinite) || q.screenX < 0 || q.screenX > 960 || q.screenY < 0 || q.screenY > 540)))
+        throw Error("Invalid native NPC route");
       if (
         o.walkSpeed != null &&
         (!Number.isFinite(o.walkSpeed) || o.walkSpeed < 1 || o.walkSpeed > 300)
@@ -858,7 +867,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.9.2");
+  $("i", panel, "EXPANSION STUDIO   /   0.9.3");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -1036,6 +1045,13 @@ function libraryScenes(left, mid, right) {
       );
       btn(right, "Use in selected room", () =>
         edit(() => {
+          const previous = r.source || r.nativeSource;
+          if (previous && (previous.map !== temp.source.map || previous.camera !== temp.source.camera)) {
+            for (const npc of r.objects.filter(o => o.kind === "NPC")) {
+              if (previous.map !== temp.source.map) { delete npc.nativeX; delete npc.nativeZ; }
+              delete npc.nativeRoute;
+            }
+          }
           r.source = temp.source;
           delete r.nativeSource;
           delete r.walkArea;
@@ -1047,6 +1063,12 @@ function libraryScenes(left, mid, right) {
       );
       btn(right, "Link as native background target", () =>
         edit(() => {
+          const previous = r.source || r.nativeSource;
+          if (!r.source && previous && previous.map !== temp.source.map) {
+            for (const npc of r.objects.filter(o => o.kind === "NPC")) {
+              delete npc.nativeX; delete npc.nativeZ; delete npc.nativeRoute;
+            }
+          }
           r.nativeSource = { ...temp.source };
           tip("Linked " + a.label + " camera " + (v.j + 1) + ".");
         }),
@@ -1572,6 +1594,7 @@ function initNpcImages(room, repaint) {
   });
 }
 let nativePicking = null;
+let nativeRoutePicking = null;
 let routeEditing = null;
 let walkDrawing = false,
   walkPoints = [],
@@ -1679,6 +1702,11 @@ function draw(n, a) {
       }
       g.restore();
     }
+    if (!game && obj?.kind === "NPC" && obj.nativeRoute?.length && a === r && a.source) {
+      g.save(); g.strokeStyle = "#70d8ec"; g.fillStyle = "#70d8ec"; g.lineWidth = 2;
+      g.beginPath(); obj.nativeRoute.forEach((q,i) => i ? g.lineTo(q.screenX,q.screenY) : g.moveTo(q.screenX,q.screenY)); g.stroke();
+      obj.nativeRoute.forEach((q,i) => { g.beginPath(); g.arc(q.screenX,q.screenY,8,0,Math.PI*2); g.fill(); g.fillStyle="#102026"; g.font="bold 10px sans-serif"; g.textAlign="center"; g.fillText(String(i+1),q.screenX,q.screenY+3); g.fillStyle="#70d8ec"; }); g.restore();
+    }
     if (!game && obj?.kind === "NPC" && obj.route?.length && a === r) {
       g.save();
       g.strokeStyle = "#f2d080";
@@ -1771,6 +1799,7 @@ function draw(n, a) {
 }
 function fieldView(mid, right) {
   if (nativePicking && nativePicking !== obj?.id) nativePicking = null;
+  if (nativeRoutePicking && nativeRoutePicking !== obj?.id) nativeRoutePicking = null;
   if (routeEditing && routeEditing !== obj?.id) routeEditing = null;
   if (walkRoom !== r.id) {
     routeEditing = null;
@@ -1919,6 +1948,18 @@ function fieldView(mid, right) {
   cv.onpointerdown = (e) => {
     if (clean) return;
     let [x, y] = pos(e);
+    if (nativeRoutePicking && obj?.id === nativeRoutePicking) {
+      const current = obj, source = r.source;
+      if (!source) return tip("Choose the original disc scene first.");
+      resolveScene(source).then((scene) => {
+        if (obj !== current || nativeRoutePicking !== current.id) return;
+        const point = pickFloor(scene, x, y);
+        if (!point) return tip("Choose a green native floor triangle.");
+        if ((current.nativeRoute?.length || 0) >= 16) return tip("A native route can have up to 16 points.");
+        edit(() => (current.nativeRoute ??= []).push({x:Math.round(point.x/65536), z:Math.round(point.z/65536), screenX:x, screenY:y}));
+      }).catch((e) => tip(e.message));
+      return;
+    }
     if (nativePicking && obj?.id === nativePicking) {
       const current = obj,
         source = r.source;
@@ -1987,7 +2028,7 @@ function fieldView(mid, right) {
     }
   };
   cv.onpointerup = cv.onpointercancel = () => {
-    if (walkDrawing || routeEditing || nativePicking) return;
+    if (walkDrawing || routeEditing || nativePicking || nativeRoutePicking) return;
     if (moved) queueDraft();
     moved = false;
     drag = null;
@@ -2173,6 +2214,7 @@ function fieldView(mid, right) {
           () => {
             nativePicking = nativePicking === obj.id ? null : obj.id;
             routeEditing = null;
+            nativeRoutePicking = null;
             showFloor = !!nativePicking;
             render();
           },
@@ -2188,13 +2230,24 @@ function fieldView(mid, right) {
             right,
             "Click a green triangle on the original floor. Check height in the game.",
           );
+        const routePick = btn(right, nativeRoutePicking === obj.id ? "Finish native route" : "Pick native route points", () => {
+          nativeRoutePicking = nativeRoutePicking === obj.id ? null : obj.id;
+          nativePicking = null; routeEditing = null; showFloor = !!nativeRoutePicking; render();
+        });
+        routePick.disabled = !r.source || !Number.isInteger(obj.nativeX) || !Number.isInteger(obj.nativeZ);
+        if (nativeRoutePicking === obj.id) hint(right, "Click up to 16 green floor points in order, then finish. The route loops back to the native start.");
+        if (obj.nativeRoute?.length) {
+          hint(right, obj.nativeRoute.length + " native route points. Keep each segment on the same floor level.");
+          btn(right, "Undo native route point", () => edit(() => obj.nativeRoute.pop()));
+          btn(right, "Clear native route", () => edit(() => obj.nativeRoute = []));
+        }
         btn(right, "Export native NPCs", exportNativeNpcs);
         hint(
           right,
-          "Native NPCs use the selected disc model and its idle animation. Studio model and route are not transferred. Text must be one line of plain English.",
+          "Native NPCs use the selected disc model and its idle animation, including while moving. Native routes use separate floor points. Text must be one line of plain English.",
         );
       } else
-        hint(right, "Studio models and routes appear in Studio playtests.");
+        hint(right, "Studio models and playtest routes appear in Studio playtests.");
     } else if (obj.kind !== "Enemy" || !obj.enemyId)
       field(right, "Portrait model", obj, "model", none(p.models));
     btn(right, "Edit events (" + obj.events.length + ")", () => {
@@ -2331,13 +2384,13 @@ function nativeContentView(left, mid, right) {
     ],
     [
       "NPCs · " + npcs,
-      "Place a disc-sourced Torres or Wayne on the original room floor, with dialogue and idle animation.",
+      "Place a disc-sourced Torres or Wayne with dialogue, and pick an optional native route on the original room floor.",
       "Set up an NPC",
       "Field",
     ],
     [
       "Enemy rules · " + enemies,
-      "Change HP and attack order for a matching enemy pack already imported into the game.",
+      "Change HP and set attack, heal and wait actions for a matching imported enemy pack.",
       "Set up an enemy",
       "Enemies",
     ],

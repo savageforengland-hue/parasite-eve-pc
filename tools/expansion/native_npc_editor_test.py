@@ -16,8 +16,12 @@ with sync_playwright() as pw:
  p.get_by_label('Native disc model').select_option('torres');click('Pick native floor position')
  cv=p.locator('#field');box=cv.bounding_box();cv.click(position={'x':790/960*box['width'],'y':310/540*box['height']})
  p.get_by_label('Native world X').wait_for()
+ click('Pick native route points')
+ cv.click(position={'x':800/960*box['width'],'y':310/540*box['height']})
+ p.get_by_text('1 native route points.',exact=False).wait_for()
+ click('Finish native route')
  with p.expect_download() as d:click('Export native NPCs')
  text=d.value.path().read_text();fields=text.splitlines()[1].split('\t')
- assert len(fields)==12 and fields[:5]==['2','-1','52','3','1'] and fields[-1]=='Torres: Welcome to the station.'
+ assert len(fields)==13 and fields[:5]==['2','-1','52','3','1'] and fields[-2]=='Torres: Welcome to the station.' and ',' in fields[-1]
  assert not errors,errors
  print('Native disc NPC position and TSV export passed',fields[:10])

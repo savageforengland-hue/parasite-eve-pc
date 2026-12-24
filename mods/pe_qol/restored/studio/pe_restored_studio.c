@@ -1,6 +1,8 @@
 /* Optional Studio NPCs on existing PE1 fields. Read only an explicit local TSV.
  * NPC geometry and idle animations come from the player's own game disc. */
 #include "../pe_restored.h"
+#include "pe_studio_route.h"
+#include "pe1/field_collision.h"
 #include "pe_npc_loader.h"
 #include "pe1/geom_state.h"
 #include "pe_mod_host.h"
@@ -17,6 +19,8 @@
 typedef struct StudioNpc {
     int room, view, donor, slot, disc, x, y, z, yaw, radius;
     char name[64], text[257];
+    PeStudioRoute route;
+    int handle, route_blocked, route_logged;
 } StudioNpc;
 static StudioNpc s_rows[LIMIT];
 static int s_count, s_active;
@@ -43,7 +47,9 @@ static int parse_row(char *line, StudioNpc *out) {
     if (!separator) return 0;
     *separator++=0;
     separator[strcspn(separator,"\r\n")]=0;
-    if (strchr(separator,'\t') || !safe_text(name,63) || !safe_text(separator,256) ||
+    char *route=strchr(separator,'\t');
+    if (route) *route++=0;
+    if ((route && !pe_studio_route_parse(&a.route,a.x,a.z,route)) || !safe_text(name,63) || !safe_text(separator,256) ||
         a.room<1 || a.room>450 || a.view < -1 || a.view>127 || a.donor<1 || a.donor>450 ||
         a.slot<0 || a.slot>255 || a.disc<1 || a.disc>2 || a.x < -32768 || a.x>32767 ||
         a.y < -32768 || a.y>32767 || a.z < -32768 || a.z>32767 || a.yaw<0 || a.yaw>4095 ||
@@ -81,11 +87,49 @@ static void studio_scene(int room) {
         PeNpcSpec spec={.owner=OWNER,.name=a->name,.donor_map=a->donor,.donor_slot=(uint8_t)a->slot,
             .disc=(uint8_t)a->disc,.x=a->x,.y=a->y,.z=a->z,.yaw=a->yaw,.talk_radius=a->radius,
             .view_group=a->view,.dialogue=a->text};
-        if(pe_npc_spawn(&spec)>=0) s_active++;
+        a->handle=pe_npc_spawn(&spec);
+        a->route.x=a->x; a->route.z=a->z; a->route.target=a->route.count>1 ? 1 : 0;
+        a->route_blocked=0; a->route_logged=0;
+        if(a->handle>=0) s_active++;
     }
 }
+/* A small per-frame step must remain on a native floor triangle. This is not
+ * pathfinding and does not account for obstacles or multiple height levels. */
+static int studio_floor(int x, int z) {
+    if (!g_CollisionDb || !g_CollisionDb->regionCount) return 0;
+    for (unsigned region=0;region<g_CollisionDb->regionCount;region++) {
+        if (!g_CollisionPlaneTable) {
+            const CollisionFlatRegion *floor=g_RegionHeightTable.entries[region].flat;
+            if (!floor) continue;
+            for (unsigned i=0;i<floor->triangleCount;i++)
+                if (Geo_PointInTri(&g_CollisionDb->triangles.xz[floor->triangleIndices[i]],(s16)x,(s16)z)) return 1;
+        } else {
+            const CollisionPlaneRegion *floor=g_RegionHeightTable.entries[region].plane;
+            if (!floor) continue;
+            for (unsigned i=0;i<floor->triangleCount;i++)
+                if (Geo_PointInTri(&g_CollisionDb->triangles.xyz[floor->triangleIndices[i]].face,(s16)x,(s16)z)) return 1;
+        }
+    }
+    return 0;
+}
 static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
-    (void)room;(void)y;
+    (void)y;
+    for (int i=0;i<s_count;i++) {
+        StudioNpc *a=&s_rows[i]; double nx,nz; int yaw;
+        if (a->room!=room || a->handle<0 || a->route_blocked ||
+            !pe_studio_route_step(&a->route,3.0,&nx,&nz,&yaw)) continue;
+        if (!studio_floor((int)nx,(int)nz)) {
+            a->route_blocked=1;
+            pe_mod_log("pe_qol","Studio NPC %s route stopped at the native floor boundary",a->name);
+            continue;
+        }
+        a->route.x=nx; a->route.z=nz;
+        if (!a->route_logged) {
+            pe_mod_log("pe_qol","Studio NPC %s route started at (%d, %d)",a->name,(int)nx,(int)nz);
+            a->route_logged=1;
+        }
+        pe_npc_set_pose(a->handle,(int)nx,a->y,(int)nz,yaw);
+    }
     if ((pressed & PE_RESTORED_BTN_CROSS) && s_active) {
         PeNpcSpec npc;
         if (pe_npc_find_near(x,z,OWNER,&npc)>=0 && npc.dialogue && (npc.view_group<0 || npc.view_group==(int)g_GeomScroll.state.position.groupSelect)) {
