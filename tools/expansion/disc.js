@@ -145,7 +145,12 @@ export async function readDisc(file, report = () => {}) {
       try {
         floor = mesh(payload(b, 24), cam);
       } catch {}
-      return { ...view, floor, animated: !!h(g, 4), ...tiles(g, view, ram) };
+      const camera = {
+        projection: h(cam,0),
+        rotation: Array.from({length:9},(_,i)=>short(cam,2+2*i)/4096),
+        translation: Array.from({length:3},(_,i)=>signed(cam,20+4*i)),
+      };
+      return { ...view, floor, camera, animated: !!h(g, 4), ...tiles(g, view, ram) };
     },
   };
 }
@@ -335,4 +340,26 @@ export function pickFloor(scene, screenX, screenY) {
     if (!best || depth < best.depth) best = { x: raw(2), z: raw(3), depth };
   }
   return best;
+}
+
+// Intersect a canvas point with a horizontal world-space plane. This uses the
+// disc camera directly, so the point need not lie on the disc's original floor.
+export function unprojectGround(scene, screenX, screenY, height) {
+  const c=scene?.camera, f=c?.projection, m=c?.rotation, t=c?.translation;
+  if (!c || !Number.isFinite(scene.width) || scene.width<=0 || !Number.isFinite(scene.height) || scene.height<=0 ||
+      !Number.isFinite(height) || height < -32768 || height > 32767 || !Number.isFinite(screenX) || !Number.isFinite(screenY) ||
+      !Number.isFinite(f) || f<=0 || !Array.isArray(m) || m.length!==9 ||
+      !Array.isArray(t) || t.length!==3 || ![...m,...t].every(Number.isFinite)) return null;
+  const scale=Math.min(960/scene.width,540/scene.height);
+  const px=(screenX-480)/scale+scene.width/2, py=(screenY-270)/scale+scene.height/2;
+  if (!(scale>0) || px<0 || py<0 || px>=scene.width || py>=scene.height) return null;
+  const u=(px-scene.width/2)/f, v=(py-scene.height/2)/f;
+  const a=m[0]-u*m[6], b=m[2]-u*m[8], c0=t[0]+m[1]*height-u*(t[2]+m[7]*height);
+  const d=m[3]-v*m[6], e=m[5]-v*m[8], f0=t[1]+m[4]*height-v*(t[2]+m[7]*height);
+  const determinant=a*e-b*d;
+  if (Math.abs(determinant)<1e-8) return null;
+  const x=(b*f0-e*c0)/determinant, z=(d*c0-a*f0)/determinant;
+  const depth=t[2]+m[6]*x+m[7]*height+m[8]*z;
+  if (!Number.isFinite(x) || !Number.isFinite(z) || depth<=1 || Math.abs(x)>16000 || Math.abs(z)>16000) return null;
+  return {x:Math.round(x),z:Math.round(z)};
 }

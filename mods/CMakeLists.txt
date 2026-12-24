@@ -1137,6 +1137,23 @@ if(BUILD_TESTING AND "pe_challenges" IN_LIST pe_enabled_mods)   # opt-in: usuall
     pe_feature_test(challenge-start ${PROJECT_SOURCE_DIR}/tests/pe_mod_challenge_start_test.c)
 endif()
 if(BUILD_TESTING AND "pe_qol" IN_LIST pe_enabled_mods)
+    pe_feature_test(studio-mesh ${PROJECT_SOURCE_DIR}/tests/pe_studio_mesh_test.c pe_qol/restored/studio/pe_studio_mesh.c)
+    target_include_directories(test-mod-studio-mesh PRIVATE pe_qol/restored/studio)
+    if(UNIX AND NOT APPLE AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        add_executable(test-mod-studio-mesh-engine ${PROJECT_SOURCE_DIR}/tests/pe_studio_mesh_engine_test.c
+            pe_qol/restored/studio/pe_studio_mesh.c ${PROJECT_SOURCE_DIR}/src/main/field/actor_collision.c
+            ${PROJECT_SOURCE_DIR}/src/main/math/fixed_mul.c)
+        target_include_directories(test-mod-studio-mesh-engine PRIVATE ${PROJECT_SOURCE_DIR}/include
+            ${PROJECT_SOURCE_DIR}/third_party/psyz/psyz/include pe_qol/restored/studio)
+        target_compile_definitions(test-mod-studio-mesh-engine PRIVATE __psyz)
+        target_compile_options(test-mod-studio-mesh-engine PRIVATE -UNDEBUG -fcommon -ffunction-sections -fdata-sections)
+        target_link_options(test-mod-studio-mesh-engine PRIVATE -Wl,--gc-sections)
+        target_link_libraries(test-mod-studio-mesh-engine PRIVATE m)
+        add_test(NAME mod-studio-mesh-engine COMMAND test-mod-studio-mesh-engine)
+    endif()
+    if(UNIX)
+        target_link_libraries(test-mod-studio-mesh PRIVATE m)
+    endif()
     pe_feature_test(precinct ${PROJECT_SOURCE_DIR}/tests/pe_mod_precinct_test.c
         pe_qol/restored/pe_restored_patch.c
         pe_qol/restored/precinct/pe_restored_precinct_data.c)
