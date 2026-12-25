@@ -490,7 +490,7 @@ function nativeRoomsText() {
     if (room.independent) rows.push(...fieldRows(room));
     else rows.push(room.nativeVirtual + "\t" + source.map);
   }
-  return rows.length ? "# Studio room number and disc template map.\n" + rows.join("\n") + "\n" : "";
+  return rows.length ? "# Studio rooms. Independent fields use a return map and floor data.\n" + rows.join("\n") + "\n" : "";
 }
 async function nativeBackgroundFiles(required = true) {
   const files = {},
@@ -548,6 +548,35 @@ function storyPrefix(object) {
   }).join("");
   return "@"+(id||1).toString(16).padStart(8,"0")+":"+code+"|";
 }
+function nativeChoice(npc) {
+  if (!npc.choiceEnabled) return [];
+  if (typeof npc.prompt!=="string" || !/^[\x20-\x7e]{1,26}$/.test(npc.prompt))
+    throw Error(npc.name+" needs a short choice question (1–26 plain English characters).");
+  const branch = text => {
+    const lines=String(text??"").split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    if (!lines.length || lines.join("|").length>1024 || lines.some(line=>{
+      if (!/^[\x20-\x7e]{1,256}$/.test(line) || line.includes("|")) return true;
+      if (!line.startsWith("/")) return false;
+      const command=line.match(/^\/(turn|wait) (\d{1,4})$/);
+      return !command || Number(command[2])>4095;
+    })) throw Error(npc.name+" • Use 1–256 plain English characters per line, /turn or /wait with 0–4095. No | characters. Maximum 1024 per branch.");
+    return lines.join("|");
+  };
+  const yes=branch(npc.yesScene);
+  let fight="";
+  if(npc.afterYesFight){
+    if(npc.afterYesFight==="disc") fight="|/fight 1";
+    else {
+      const e=p.enemies.find(e=>e.id===npc.afterYesFight);
+      if(!e?.nativePack || !/^[\x20-\x7e]{1,31}$/.test(e.nativePack) || e.nativePack.includes("|"))
+        throw Error(npc.name+" needs a linked enemy with a valid native pack name.");
+      if(![1,2,3].includes(npc.fightCount))throw Error("Choose 1–3 enemies.");
+      fight="|/fight "+npc.fightCount+" "+e.nativePack;
+    }
+  }
+  if(yes.length+fight.length>1024)throw Error(npc.name+" • Shorten the Yes scene.");
+  return ["?"+npc.prompt,yes+fight,branch(npc.noScene)];
+}
 function nativeNpcsText(required = true) {
   const rows = [];
   for (const room of p.rooms)
@@ -601,6 +630,7 @@ function nativeNpcsText(required = true) {
           ...coords,
           npc.name,
           npc.dialogue,
+          ...nativeChoice(npc),
           ...(route.length ? [route.map((q) => `${q.x},${q.z}`).join(";")] : []),
         ].join("\t"),
       );
@@ -669,6 +699,14 @@ function nativeDoorsText(required = true) {
   return rows.length ? "# Studio exits: source map, camera, X, Y, Z, radius, target map.\n" + rows.join("\n") + "\n" : "";
 }
 function exportNativeDoors() { save("Studio-Doors.tsv", nativeDoorsText()); }
+const behaviorFields=[
+  ["speed","Movement per frame",0,200,10],
+  ["charge","Charge per frame (9000 fills bar)",1,2000,45],
+  ["radius","Body radius",20,4000,250],
+  ["nativeDefense","Defense", -1,9999,-1],
+  ["nativeExp","Experience reward",-1,65535,-1],
+  ["nativeReach","All attack ranges",-1,30000,-1],
+];
 function nativeBattlesText(required = true) {
   const rows = [];
   for (const enemy of p.enemies.filter((e) => e.nativePack)) {
@@ -678,10 +716,10 @@ function nativeBattlesText(required = true) {
       enemy.hp < 1 ||
       enemy.hp > 1000000 ||
       enemy.script.length < 1 ||
-      enemy.script.length > 4
+      enemy.script.length > 16
     )
       throw Error(
-        enemy.name + " needs a native pack name, HP and 1–4 actions.",
+        enemy.name + " needs a native pack name, HP and 1–16 actions.",
       );
     if (
       enemy.script.some(
@@ -701,6 +739,13 @@ function nativeBattlesText(required = true) {
         enemy.name +
           " needs Attack, Heal or Wait actions with valid integer values. Message is available in Studio playtests.",
       );
+    const behavior=[];
+    if (enemy.overrideBehavior) {
+      for (const [key,label,min,max] of behaviorFields)
+        if (!Number.isInteger(enemy[key]) || enemy[key]<min || enemy[key]>max)
+          throw Error(enemy.name+" needs "+label+" between "+min+" and "+max);
+      behavior.push("@"+[enemy.speed,enemy.charge,enemy.radius,Number(!!enemy.stagger),enemy.nativeDefense,enemy.nativeExp,enemy.nativeReach].join(":"));
+    }
     if (rows.some((r) => r.startsWith(enemy.nativePack + "\t")))
       throw Error("Each native pack name must be unique.");
     rows.push(
@@ -708,6 +753,7 @@ function nativeBattlesText(required = true) {
         enemy.nativePack,
         enemy.hp,
         enemy.script.length,
+        ...behavior,
         ...enemy.script.map((a) => [a.op === "Heal" ? -2 : a.op === "Wait" ? -1 : a.nativeIndex, a.value, a.below].join(":")),
       ].join("\t"),
     );
@@ -995,7 +1041,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.12.0");
+  $("i", panel, "EXPANSION STUDIO   /   0.13.0");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -2384,6 +2430,29 @@ function fieldView(mid, right) {
         { id: "wayne", name: "Wayne · Disc 1" },
       ]);
       if (obj.nativeDonor) {
+        obj.choiceEnabled ??= false;
+        field(right,"Ask a Yes / No question",obj,"choiceEnabled");
+        if (obj.choiceEnabled) {
+          obj.prompt ??= "";
+          obj.yesScene ??= obj.dialogue || "";
+          obj.noScene ??= "";
+          field(right,"Question (26 characters)",obj,"prompt");
+          field(right,"Yes · run Events and play",obj,"yesScene","textblock");
+          field(right,"No · play without changes",obj,"noScene","textblock");
+          obj.afterYesFight ??= "";
+          field(right,"Battle after Yes",obj,"afterYesFight",[
+            {id:"",name:"No battle"},{id:"disc",name:"M030 · two rats"},
+            ...p.enemies.filter(e=>e.nativePack).map(e=>({id:e.id,name:e.name+" · "+e.nativePack})),
+          ]);
+          if(obj.afterYesFight){
+            if(obj.afterYesFight!=="disc"){
+              obj.fightCount ??= 1;
+              bounded(right,"Enemies",obj,"fightCount",1,3);
+            }
+            hint(right,"Requires Enemy import. Fight in M030, then return. Events apply on victory. Add packs in Enemies.");
+          }
+          hint(right,"One subtitle per line. Use /turn 2048 to face the opposite of yaw 0 or /wait 30 for one second. Requirements apply before the question. These scenes replace regular dialogue in game.");
+        }
         if(obj.nativeDonor==="custom"){
           obj.nativeHeight??=420;
           field(right,"Model height (50–2000)",obj,"nativeHeight");
@@ -2758,10 +2827,21 @@ function enemyLibrary(left, mid, right) {
   h(right, "Native imported enemy");
   enemy.nativePack ??= "";
   field(right, "Native pack name", enemy, "nativePack");
+  enemy.overrideBehavior ??= false;
+  field(right,"Override pack behavior",enemy,"overrideBehavior");
+  if (enemy.overrideBehavior) {
+    for(const [key,label,min,max,initial] of behaviorFields){
+      enemy[key] ??= initial;
+      bounded(right,label,enemy,key,min,max);
+    }
+    hint(right,"Use −1 for the original defense, experience or range. Range 0 uses four times the radius.");
+    enemy.stagger ??= true;
+    field(right,"Stagger when hit",enemy,"stagger");
+  }
   btn(right, "Export native battle rules", exportNativeBattles);
   hint(
     right,
-    "Enter the exact name of an enemy pack already installed in the PC port. Native rules support up to four Attack, Heal or Wait actions. Wait spends one charged turn. The pack supplies the model, animations and reach.",
+    "Enter the exact name of an enemy pack already installed in the PC port. Native rules support up to 16 Attack, Heal or Wait actions. Wait spends one charged turn. The pack supplies the model and animations.",
   );
   hint(
     right,

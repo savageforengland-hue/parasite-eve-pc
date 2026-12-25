@@ -12,7 +12,7 @@ Studio 0.10 adds opt-in independent fields on North American Disc 1. See the [au
 
 ## Runtime
 
-Studio-Rooms.tsv uses LF and tab-separated records. A v1 header contains room ID, resource archive 2, projection, distance, spawn X and Z, triangle count and v1. Each following row has three X/Z pairs and f. A malformed manifest disables its mappings. Each compiled floor stays allocated across scene changes. The room hook selects the active data before render preparation. The port resets the pointer on each map load, installs camera zero before render setup and installs the floor before allocating a single type-zero actor without a task node. Disc actor creation, fog setup and script descriptor installation are skipped. The Studio NPC and door modules own field interaction. The resource loader still parses the M002 archive and uses its assets.
+Studio-Rooms.tsv uses LF and tab-separated records. A v1 header contains room ID, return map 2, projection, distance, spawn X and Z, triangle count and v1. Each following row has three X/Z pairs and f. A malformed manifest disables its mappings. Each compiled floor stays allocated across scene changes. The room hook selects the active data before render preparation. The port resets the pointer on each map load, installs camera zero before render setup and installs the floor before allocating a single type-zero actor without a task node. Disc actor creation, fog setup and script descriptor installation are skipped. The Studio NPC and door modules own field interaction. Since 0.13, independent fields return before PeImage_FindRoom, allocate one viewport and request Disc 1 entity bank 11 and texture page 2. The return map supplies a compatible previous-map value on disc exits. Legacy two-column rooms still load their mapped archive.
 
 Run the two mod-studio mesh tests, tools/expansion/independent_editor_test.py with a Disc 1 image and PNG from its directory, and tests/studio_independent.py from the repository root with Disc 1, a PNG and a disposable output directory. The latter recreates its play subdirectory. An optional fourth argument selects game content exported from Independent-451.json.
 
@@ -32,3 +32,8 @@ PYTHONPATH=harness python tests/studio_story_reload.py "$DISC1" "$DISC2" "$CONTE
 ```
 
 Door and NPC data rows optionally start with @, an eight-digit hexadecimal schema identifier, a colon, one to sixteen pairs and a vertical bar. A pair encodes set (+), clear (-) or require (?) followed by the flag index added to ASCII 65. The identifier derives from the project start ID and sorted native flag names. The conditional pe_qol.studio_story record stores that identifier, 32 flags and the last free-field room, integer X/Z and yaw. Only a save read restores a position. Regular transfers use the destination's authored Start. Install matching content before loading. This test covers one Disc 1 route and does not establish general campaign, Disc 2 or battle reliability.
+
+
+### Native encounters in 0.13
+
+Use tests/studio_encounter.py with Disc 1, the extracted Subway-Battle export and a new work directory. An optional fourth argument points at the generated enemy-pack-test/good fixture to exercise a five-action pack override. The test uses the debug victory command after the battle starts and checks the story flag before and after the fight. tests/studio_choice.py and tests/studio_battle.py accept both disc paths, their respective extracted project exports, a studio_story.py work directory and a new capture directory with PYTHONPATH=harness.

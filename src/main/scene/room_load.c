@@ -1073,6 +1073,35 @@ int Scene_LoadRoom(unsigned int roomId)
         g_StudioField = NULL;
         PeHookRoomTemplate studio_room = {map + 1, map + 1};
         PE_HOOK(PE_HOOK_ROOM_TEMPLATE, &studio_room);
+        if (g_StudioField) {
+            /* One camera, no baked room sprites, triggers or disc task bank.
+             * The actor and texture banks are global Disc 1 resources. */
+            struct StudioGeometry { GeomState header; CameraViewport camera; };
+            struct StudioGeometry *geo = calloc(1, sizeof *geo);
+            if (!geo) return -3;
+            u32 bytes = sizeof *geo;
+            memcpy(geo->header.pad00, &bytes, sizeof bytes);
+            geo->header.pad08[2] = 1;
+            geo->header.entry_offset_1C = offsetof(struct StudioGeometry, camera);
+            geo->header.ctrl_offset = geo->header.entry_offset = bytes;
+            geo->header.clip_min_x = -160;
+            geo->header.clip_max_x = 160;
+            geo->header.clip_min_y = -112;
+            geo->header.clip_max_y = 112;
+#if PE_NATIVE_STATE_CPU_COMPONENTS
+            PeStateAssets_Invalidate();
+            PeStateBankSource_Invalidate(PE_STATE_BANK_ROOM);
+#endif
+            free(geometry_owner);
+            geometry_owner = state->geometry_state = &geo->header;
+            state->geometry_disk_bytes = state->geometry_disk_entry_offset = bytes;
+            state->requested_entity_bank = 11;
+            state->room_type = 2;
+            state->pending_stream_banks[0] = state->pending_stream_banks[1] = 0;
+            state->pending_sample_bank = -1;
+            fprintf(stderr, "Studio field M%03d loaded without a room archive\n",map+1);
+            return 0;
+        }
         map = studio_room.carrier - 1;
 #endif
         if (!PeImage_FindRoom(map, &extents)) return -1;

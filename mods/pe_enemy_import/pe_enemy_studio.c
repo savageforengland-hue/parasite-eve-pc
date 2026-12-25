@@ -20,7 +20,18 @@ int pe_studio_battle_read(const char *path,const char *name,int available,PeStud
         if(strcmp(line,name))continue;
         PeStudioBattle tmp={0};char *p=tab+1;result=-1;
         if(!strchr(p,'\n') && !feof(f))break;
-        if(!number(&p,1,1000000,'\t',&tmp.hp) || !number(&p,1,PE_STUDIO_ATTACKS,'\t',&tmp.count))break;
+        if(!number(&p,1,1000000,'\t',&tmp.hp) || !number(&p,1,PE_STUDIO_STEPS,'\t',&tmp.count))break;
+        /* Optional behavior overrides precede the first action. */
+        if (*p=='@') {
+            ++p;
+            if (!number(&p,0,200,':',&tmp.speed) ||
+                !number(&p,1,2000,':',&tmp.charge) ||
+                !number(&p,20,4000,':',&tmp.radius) ||
+                !number(&p,0,1,':',&tmp.stagger) ||
+                !number(&p,-1,9999,':',&tmp.defense) ||
+                !number(&p,-1,65535,':',&tmp.exp) ||
+                !number(&p,-1,30000,'\t',&tmp.reach)) break;
+        }
         int good=1;
         for(int i=0;i<tmp.count;i++){
             char end=i==tmp.count-1?'\n':'\t';
@@ -31,7 +42,7 @@ int pe_studio_battle_read(const char *path,const char *name,int available,PeStud
     fclose(f);return result;
 }
 int pe_studio_battle_next(const PeStudioBattle *rule,int cursor,int hp,unsigned reachable) {
-    if(!rule || rule->count<1 || rule->count>PE_STUDIO_ATTACKS || rule->hp<1 || cursor<0 || hp<0)return -1;
+    if(!rule || rule->count<1 || rule->count>PE_STUDIO_STEPS || rule->hp<1 || cursor<0 || hp<0)return -1;
     for(int i=0;i<rule->count;i++){
         int step=(cursor+i)%rule->count;const PeStudioAttack *a=&rule->action[step];
         if (((a->index == PE_STUDIO_WAIT || a->index == PE_STUDIO_HEAL) ||

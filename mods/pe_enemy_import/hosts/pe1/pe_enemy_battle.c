@@ -243,7 +243,20 @@ static PeBattlePack *pe_load(const char *dir) {
     }
     memset(&resource->studio,0,sizeof resource->studio);
     const int studio=pe_studio_battle_read(SDL_getenv("PE_STUDIO_ENEMIES"),pack->name,pack->attacks,&resource->studio);
-    if (studio==1) { pack->hp=resource->studio.hp; pe_mod_log(MOD_ID,"Studio battle rules applied to %s: hp %d, %d actions",pack->name,pack->hp,resource->studio.count); }
+    if (studio==1) {
+        const PeStudioBattle *rule=&resource->studio;
+        pack->hp=rule->hp;
+        if (rule->charge) {
+            pack->speed=rule->speed;
+            pack->charge=rule->charge;
+            pack->radius=rule->radius;
+            pack->stagger=rule->stagger;
+            if (rule->defense>=0) pack->defense=rule->defense;
+            if (rule->exp>=0) pack->exp=rule->exp;
+            if (rule->reach>=0)
+                for (int i=0;i<pack->attacks;i++) pack->attack[i].range=rule->reach;
+        }
+        pe_mod_log(MOD_ID,"Studio battle rules applied to %s: hp %d, %d actions",pack->name,pack->hp,resource->studio.count); }
     else if(studio<0)pe_mod_log(MOD_ID,"Studio battle rules for %s invalid; pack unchanged",pack->name);
     snprintf(resource->path, sizeof resource->path, "%s", dir);
     resource->height = pe_pack_height(pack);
@@ -318,20 +331,21 @@ static void pe_load_forms(PeBattlePack *first) {
     }
 }
 
-void pe_enemy_battle_arm(int choice, int count, int send_away) {
-    if (s.active) return;
+int pe_enemy_battle_arm(int choice, int count, int send_away) {
+    if (s.active) return 0;
     s_armed = 0;
     pe_free_resources();
-    if (choice <= 0 || choice > s_listed) return;
+    if (choice <= 0 || choice > s_listed) return 0;
     s_count = count < 1 ? 1 : count > PE_FOES_MAX ? PE_FOES_MAX : count;
     s_send_away = send_away;
     char dir[1200];
-    if (pe_enemy_battle_pack_path(choice, dir, sizeof dir)) return;
+    if (pe_enemy_battle_pack_path(choice, dir, sizeof dir)) return 0;
     PeBattlePack *resource = pe_load(dir);
-    if (!resource) return;
+    if (!resource) return 0;
     pe_load_forms(resource);
     for (int i = 0; i < s_count; ++i) s_roster[i] = resource;
     s_armed = 1;
+    return 1;
 }
 
 void pe_enemy_battle_disarm(void) { s_armed = 0; }

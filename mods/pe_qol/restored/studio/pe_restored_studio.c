@@ -10,6 +10,7 @@
 #include "pe_npc_loader.h"
 #include "pe1/geom_state.h"
 #include "pe_mod_host.h"
+#include "pe_studio_fight.h"
 #include "pe_file_io.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
@@ -27,6 +28,7 @@ static PeStudioMesh *floors[1000];
 #define OWNER "studio"
 #include "pe_save_emission.h"
 #include "pe1/player_entity.h"
+#include "pe1/pad_state.h"
 #include "pe1/field_actor.h"
 typedef struct {
     uint32_t schema, flags;
@@ -110,7 +112,7 @@ static void commit_story(uint32_t flags) {
 
 typedef struct StudioNpc {
     int room, view, donor, slot, disc, x, y, z, yaw, radius;
-    char name[64], text[257];
+    char name[64], text[257], prompt[27], branch[2][1025];
     PeStudioRoute route;
     StudioActor *actor;
     int current_yaw;
@@ -137,7 +139,7 @@ static int studio_room_template(void *ctx, void *user) {
 static int studio_has_room(int room) {
     if (room>=1 && room<=450) return g_RoomSectorTable[room-1].roomSectors!=0;
     return room>=451 && room<=999 && s_module_enabled && *s_module_enabled && s_room_carriers[room] &&
-        g_RoomSectorTable[s_room_carriers[room]-1].roomSectors!=0;
+        (fields[room].floor || g_RoomSectorTable[s_room_carriers[room]-1].roomSectors!=0);
 }
 
 static int safe_text(const char *s, size_t max) {
@@ -164,6 +166,20 @@ static int parse_row(char *line, StudioNpc *out) {
     separator[strcspn(separator,"\r\n")]=0;
     char *route=strchr(separator,'\t');
     if (route) *route++=0;
+    if (route && *route=='?') {
+        char *prompt=route+1, *yes=strchr(prompt,'\t');
+        if (!yes) return 0;
+        *yes++=0;
+        char *no=strchr(yes,'\t');
+        if (!no) return 0;
+        *no++=0;
+        route=strchr(no,'\t');
+        if (route) *route++=0;
+        if (!safe_text(prompt,26) || !safe_text(yes,1024) || !safe_text(no,1024)) return 0;
+        strcpy(a.prompt,prompt);
+        strcpy(a.branch[1],yes);
+        strcpy(a.branch[0],no);
+    }
     if ((route && !pe_studio_route_parse(&a.route,a.x,a.z,route)) || !safe_text(name,63) || !safe_text(separator,256) ||
         a.room<1 || a.room>999 || a.view < -1 || a.view>127 || a.donor<0 || a.donor>450 || (!a.donor && (a.slot<1 || a.slot>128)) ||
         a.slot<0 || a.slot>255 || a.disc<1 || a.disc>2 || a.x < -32768 || a.x>32767 ||
@@ -277,7 +293,7 @@ static void studio_init(const char *mod, int *enabled) {
     if (!path || !*path) return;
     FILE *f=pe_file_open(path,"rb");
     if (!f) { pe_mod_log(mod,"Studio NPCs: could not open %s",path); return; }
-    char line[1152]; int row=0;
+    char line[4096]; int row=0;
     while (fgets(line,sizeof line,f)) {
         row++;
         if (line[0]=='#' || line[0]=='\n' || line[0]=='\r') continue;
@@ -320,7 +336,66 @@ static void start_tracking(int room) {
     progress.z=a->pos_z>>16;
     progress.yaw=a->rot_y;
 }
+/* The textbox owns input during dialogue. Between pages the scene
+ * advances only on free field frames and suspends ordinary patrols. */
+static struct {
+    StudioNpc *npc;
+    uint32_t flags;
+    const char *next;
+    int delay;
+} scene;
+
+static void choose_branch(int yes, void *user) {
+    if (!scene.npc || scene.npc!=user) return;
+    if (yes && strncmp(scene.npc->branch[1],"/fight ",7) && !strstr(scene.npc->branch[1],"|/fight ")) commit_story(scene.flags);
+    if (!yes) scene.flags=progress.flags;
+    scene.next=scene.npc->branch[!!yes];
+    pe_mod_log("pe_qol","Studio choice %s",yes ? "yes" : "no");
+}
+
+static int play_scene(int room) {
+    StudioNpc *npc=scene.npc;
+    if (!npc) return 0;
+    if (npc->room!=room || !scene.next) {
+        scene.npc=NULL;
+        return 0;
+    }
+    g_FieldPadBits=g_FieldPadPressed=0;
+    if (scene.delay>0) { scene.delay--; return 1; }
+    if (!*scene.next) { scene.npc=NULL; return 1; }
+    char line[1025];
+    size_t len=strcspn(scene.next,"|");
+    memcpy(line,scene.next,len);
+    line[len]=0;
+    scene.next+=len;
+    if (*scene.next) scene.next++;
+    if (!strncmp(line,"/fight ",7)) {
+        const PeStudioFight *api=pe_service_get("studio_fight",1);
+        scene.npc=NULL;
+        if (*scene.next || line[7]<'1' || line[7]>'3' || (line[8] && line[8]!=' ') ||
+            !api || !api->start(line[8] ? line+9 : "",line[7]-'0',commit_story,scene.flags))
+            pe_restored_text_show("Fight unavailable. Check Enemy import and pack.");
+        return 1;
+    }
+    if (!strncmp(line,"/turn ",6) || !strncmp(line,"/wait ",6)) {
+        char *end;
+        long value=strtol(line+6,&end,10);
+        if (end==line+6 || *end || value<0 || value>4095) {
+            scene.npc=NULL;
+            return 1;
+        }
+        if (line[1]=='w') scene.delay=(int)value;
+        else {
+            npc->current_yaw=(int)value;
+            pe_npc_set_pose(npc->handle,(int)npc->route.x,npc->y,(int)npc->route.z,(int)value);
+        }
+    } else if (!pe_restored_text_show(line)) scene.npc=NULL;
+    pe_mod_log("pe_qol","Studio scene step %.24s",line);
+    return 1;
+}
+
 static void studio_scene(int room) {
+    memset(&scene,0,sizeof scene);
     start_tracking(room);
     for (int i=0;i<s_count;i++) {
         studio_actor_free(s_rows[i].actor);
@@ -366,6 +441,7 @@ static int studio_floor(int x, int z) {
 }
 static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
     (void)y;
+    if (play_scene(room)) return;
     if (tracking && room==tracking && g_PlayerEntity) {
         progress.x=x;
         progress.z=z;
@@ -396,6 +472,16 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
             while (index<s_count && (s_rows[index].room!=room || s_rows[index].handle!=handle)) index++;
             uint32_t flags;
             if (index==s_count || !prepare_story(&npc_story[index],&flags)) return;
+            StudioNpc *speaker=&s_rows[index];
+            if (*speaker->prompt) {
+                if (pe_restored_confirm(speaker->prompt,"Yes","No",choose_branch,speaker)) {
+                    scene.npc=speaker;
+                    scene.flags=flags;
+                    scene.next=NULL;
+                    scene.delay=0;
+                }
+                return;
+            }
             int shown=pe_restored_text_show(npc.dialogue);
             if (shown) commit_story(flags);
             pe_mod_log("pe_qol","Studio NPC %s dialogue %s",npc.name,shown ? "opened" : "unavailable");

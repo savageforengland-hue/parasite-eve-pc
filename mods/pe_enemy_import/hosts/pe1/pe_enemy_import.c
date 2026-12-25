@@ -23,6 +23,7 @@
 #include <SDL3/SDL.h>
 #include "pe_game.h"
 #include "pe_mod_host.h"
+#include "pe_studio_fight.h"
 #include "pe_mod_menu.h"
 #include "pe_services.h"
 #include "pe_pages.h"
@@ -239,7 +240,11 @@ static void pe_finish(const char *result) {
            k_fights[s.fight].spot, result);
 }
 
+static void (*studio_won)(unsigned);
+static unsigned studio_flags;
+
 static void pe_end_trip(void) {
+    studio_won=NULL;
     pe_enemy_battle_disarm();
     s.state = PE_IDLE;
 }
@@ -349,6 +354,8 @@ static void pe_step(void) {
         break;
     case PE_FIGHT:
         if (pe_in_battle()) break;
+        if (studio_won && s.saw_enemies && !s.live_enemies) studio_won(studio_flags);
+        studio_won=NULL;
         pe_finish(s.live_enemies ? "ran away" : "won");
         s.state = PE_AFTER;
         s.frames = 0;
@@ -424,6 +431,27 @@ static void pe_begin_fight(int f) {
     s.live_enemies = 0;
     s.state = PE_LEAVE;   /* on the next free field frame, once the panel closes */
 }
+
+static int studio_fight(const char *name, int count, void (*won)(unsigned), unsigned flags) {
+    if (!name || count<1 || count>3 || pe_ready_fight()<0 ||
+        (g_ScriptVariableBank[PE_VAR_BATTLE_FLAGS] & PE_SKIP_BATTLES)) return 0;
+    int choice=0;
+    if (*name) {
+        for (unsigned i=1;i<pe_enemy_choice_count();i++) {
+            if (strcmp(name,pe_enemy_choice_name(i))) continue;
+            if (choice) return 0;
+            choice=(int)i;
+        }
+        if (!choice) return 0;
+    }
+    if (choice && !pe_enemy_battle_arm(choice,count,1)) return 0;
+    if (!choice) pe_enemy_battle_disarm();
+    studio_won=won;
+    studio_flags=flags;
+    pe_begin_fight(1); /* M030, second encounter zone */
+    return 1;
+}
+static const PeStudioFight studio_api={studio_fight};
 
 static void pe_start(void) {
     const int f = pe_ready_fight();
@@ -627,6 +655,7 @@ static void pe_enemy_text(char *out, unsigned size) { pe_enemy_status_text(out, 
 
 static int enemy_import_init(void) {
     pe_enemy_battle_init();
+    pe_service_publish("studio_fight",1,&studio_api,MOD_ID);
     pe_enemy_target_on_changed(pe_enemy_packs_changed);
     if (pe_enemy_target_register()) pe_mod_log(MOD_ID, "the importer refused the enemies builder");
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_LATE, MOD_ID);

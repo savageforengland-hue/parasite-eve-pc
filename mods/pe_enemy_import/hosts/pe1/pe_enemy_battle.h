@@ -15,7 +15,7 @@ int pe_enemy_battle_pack_path(int choice, char *out, size_t size);
 int pe_enemy_battle_preview(PeEnemyPack *pack);
 /* The next battle gets `count` (1..3) enemies of pack `choice` (0: none) as enemies of their own,
  * with the room's enemies sent away when send_away is set. */
-void pe_enemy_battle_arm(int choice, int count, int send_away);
+int pe_enemy_battle_arm(int choice, int count, int send_away);
 void pe_enemy_battle_disarm(void);
 void pe_enemy_status_text(char *out, unsigned size);
 void pe_enemy_packs_changed(void);              /* any thread: list the packs again between fights */
