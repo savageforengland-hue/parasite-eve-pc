@@ -528,6 +528,25 @@ async function exportNativeBackgrounds() {
   );
   save(safe(p.title) + "-native-backgrounds.zip", zipSync(files));
 }
+function storyPrefix(object) {
+  if (!object.events?.length) return "";
+  const commands={Require:"?",Give:"+",Flag:"+",Take:"-"};
+  const names=[...new Set(p.rooms.flatMap(room=>room.objects)
+    .filter(o=>(o.kind==="Door" && o.nativeDoor)||(o.kind==="NPC" && o.nativeDonor))
+    .flatMap(o=>o.events.map(e=>e.value)))].sort();
+  if (names.length>32) throw Error("Use up to 32 different native story flags.");
+  if (object.events.length>16) throw Error(object.name+" has more than 16 native commands.");
+  let id=2166136261;
+  for (const b of new TextEncoder().encode(JSON.stringify([p.start,names])))
+    id=Math.imul(id^b,16777619)>>>0;
+  const code=object.events.map(e=>{
+    if (!Object.hasOwn(commands,e.op)) throw Error(object.name+" • "+e.op+" is a Studio-only command. Use Flag, Require, Give or Take on native interactions.");
+    if (typeof e.value!=="string" || !e.value.trim() || e.value.trim()!==e.value)
+      throw Error(object.name+" • Enter a flag name without leading or trailing spaces.");
+    return commands[e.op]+String.fromCharCode(65+names.indexOf(e.value));
+  }).join("");
+  return "@"+(id||1).toString(16).padStart(8,"0")+":"+code+"|";
+}
 function nativeNpcsText(required = true) {
   const rows = [];
   for (const room of p.rooms)
@@ -569,7 +588,7 @@ function nativeNpcsText(required = true) {
       if (!Array.isArray(route) || route.length > 16 || route.some((q) =>
         !q || ![q.x,q.z].every(Number.isInteger) || [q.x,q.z].some((n) => n < -32768 || n > 32767)))
         throw Error(npc.name + " has an invalid native route. Pick up to 16 floor points.");
-      rows.push(
+      rows.push(storyPrefix(npc)+
         [
           ref.map,
           npc.nativeAllViews ? -1 : ref.camera,
@@ -588,7 +607,7 @@ function nativeNpcsText(required = true) {
   if (!rows.length) return "";
   const perMap = new Map();
   for (const row of rows) {
-    const map = row.split("\t")[0];
+    const map = row.replace(/^@[^|]+\|/,"").split("\t")[0];
     perMap.set(map, (perMap.get(map) || 0) + 1);
   }
   if ([...perMap.values()].some((count) => count > 8))
@@ -618,7 +637,7 @@ function nativeDoorsText(required = true) {
         door.nativeRadius < 1 || door.nativeRadius > 2000 || door.nativeDestination < 1 || door.nativeDestination > 999 || door.nativeDestination === ref.map ||
         (door.nativeDestination>450 && !p.rooms.some(r => r.nativeVirtual===door.nativeDestination)))
       throw Error(door.name + " needs a native floor position, radius and a different existing map or Studio room (1–999).");
-    rows.push([ref.map,door.nativeAllViews ? -1 : ref.camera,door.nativeX,door.nativeY,door.nativeZ,door.nativeRadius,door.nativeDestination].join("\t"));
+    rows.push(storyPrefix(door)+[ref.map,door.nativeAllViews ? -1 : ref.camera,door.nativeX,door.nativeY,door.nativeZ,door.nativeRadius,door.nativeDestination].join("\t"));
   }
   if (rows.length > 128) throw Error("Native exit files can contain at most 128 exits.");
   if (!rows.length && required) throw Error("Enable a native exit and choose its position first.");
@@ -696,7 +715,7 @@ async function gameContentFiles() {
   if (!Object.keys(files).length)
     throw Error("Choose a native background, NPC, exit or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. NPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -951,7 +970,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.10.0");
+  $("i", panel, "EXPANSION STUDIO   /   0.11.0");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -2166,7 +2185,7 @@ function fieldView(mid, right) {
         r.lens ??= 320; r.depth ??= 2400;
         field(right,"Focal length (200–800)",r,"lens");
         field(right,"Camera distance (1000–6000)",r,"depth");
-        hint(right,"Disc 1 • Fixed 45° camera. Import an image and draw a walk area. Drag Start, NPCs and exits onto the floor. Use native exits and disc NPCs. Only dialogue, patrols and exits run in the game.");
+        hint(right,"Disc 1 • Fixed 45° camera. Import an image and draw a walk area. Drag Start, NPCs and exits onto the floor. Use native exits and disc NPCs. Use Events to grant a pass or lock an exit.");
       } else hint(right, "Choose a disc template and import a background. This experimental room has its own number and Studio content, but uses the template’s camera, collision and original scripts. Test only with a disposable save.");
     }
 
@@ -2238,6 +2257,7 @@ function fieldView(mid, right) {
       pick.disabled = !(r.source || r.nativeSource);
       hint(right, (r.source || r.nativeSource) ? "Pick a green triangle on the original template floor. The replacement image returns after picking. Test the destination with a spare save." : "Select an original disc scene as the room template first.");
       }
+      btn(right,"Edit exit conditions ("+obj.events.length+")",()=>{tab="Events";render();});
       btn(right, "Export native exits", exportNativeDoors);
     }
   }
@@ -2432,6 +2452,8 @@ function events(mid, right) {
     mid,
     "Commands run in order before the object’s default action. Require stops the sequence if an item or flag is missing.",
   );
+  if (obj.nativeDoor || obj.nativeDonor)
+    hint(mid,"Native story • Flag or Give sets a story flag. Require checks it. Take clears it. Use the same spelling on each object. A failed check cancels the whole interaction. Other commands work only in Studio.");
   let list = obj.events,
     inputs = {
       Choice: "Ask a yes/no question (No exits)",
@@ -2474,8 +2496,20 @@ function events(mid, right) {
               : null,
     );
   }
-  h(right, "Add a command");
-  for (let op of Object.keys(inputs))
+  const native = obj.nativeDoor || obj.nativeDonor;
+  if (native) {
+    const flags=new Set(p.rooms.flatMap(room=>room.objects)
+      .filter(o=>o.nativeDoor || o.nativeDonor)
+      .flatMap(o=>o.events.filter(e=>["Flag","Give"].includes(e.op) && e.value).map(e=>e.value)));
+    if (flags.size) {
+      h(right,"Require an existing flag");
+      for (const value of flags)
+        btn(right,value,()=>edit(()=>list.push({op:"Require",value})));
+    }
+    try { storyPrefix(obj); } catch (error) { hint(mid,error.message); }
+  }
+  h(right,native?"Native commands":"Add a command");
+  for (let op of native ? ["Flag","Give","Require","Take"] : Object.keys(inputs))
     btn(right, "＋ " + op, () =>
       edit(() =>
         list.push({
@@ -2601,7 +2635,7 @@ function nativeContentView(left, mid, right) {
   );
   hint(
     right,
-    "Independent rooms export the drawn floor, Start, disc NPC dialogue, routes and native exits. GLB actors and general event scripts stay in Studio.",
+    "Independent rooms export the drawn floor, Start, disc NPC dialogue, routes, story flags and native exits. GLB actors and general event scripts stay in Studio.",
   );
 }
 function enemyLibrary(left, mid, right) {

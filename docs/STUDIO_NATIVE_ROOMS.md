@@ -20,4 +20,15 @@ Run the two mod-studio mesh tests, tools/expansion/independent_editor_test.py wi
 
 The Disc 1 chain test takes a disc path, the extracted Independent-451 content folder and a new work directory. It creates an additional test field using the same user-provided art, with a different camera, two floor faces, a different spawn point and no NPCs. After positioning the player at the entrance in M002, it uses directional input and interact for M451 → M452 → M003. The single-room test checks the rendered frame, dialogue log, movement limits, patrol startup and return to a disc room. The wider collision test layout deliberately reaches across the artwork. Subway-451.json is the narrower example for editing.
 
-Use disposable saves. These checks cover an opening Disc 1 route. They do not verify loading a saved game inside a custom field, Disc 2, battles within independent rooms, arbitrary story scripts or general campaign progression.
+Use disposable saves. These checks cover an opening Disc 1 route. They do not verify Disc 2, battles within independent rooms, arbitrary story scripts or general campaign progression.
+
+## 0.11 story and save tests
+
+Use the Subway-Pass project exported via Game content. Both tests require isolated, disposable output directories. The first runs the Disc 1 introduction and uses the debug save-block command to build a real card image while the pass is active. The second starts a fresh game process with that image, uses Continue, checks player coordinates, consumes the pass and then repeats the exit after quick loading. A final load substitutes a floor excluding the saved point to exercise the Start fallback.
+
+```sh
+python tests/studio_story.py "$DISC1" "$CONTENT" "$WORK/card"
+PYTHONPATH=harness python tests/studio_story_reload.py "$DISC1" "$DISC2" "$CONTENT" "$WORK/card" "$WORK/load"
+```
+
+Door and NPC data rows optionally start with @, an eight-digit hexadecimal schema identifier, a colon, one to sixteen pairs and a vertical bar. A pair encodes set (+), clear (-) or require (?) followed by the flag index added to ASCII 65. The identifier derives from the project start ID and sorted native flag names. The conditional pe_qol.studio_story record stores that identifier, 32 flags and the last free-field room, integer X/Z and yaw. Only a save read restores a position. Regular transfers use the destination's authored Start. Install matching content before loading. This test covers one Disc 1 route and does not establish general campaign, Disc 2 or battle reliability.

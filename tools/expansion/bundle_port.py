@@ -8,6 +8,7 @@ import zipfile
 here = Path(__file__).resolve().parent
 root = here.parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--consume-editor',action='store_true',help='Move a temporary editor archive into the output before adding the game')
 parser.add_argument('editor', type=Path)
 parser.add_argument('port', type=Path)
 parser.add_argument('output', type=Path)
@@ -21,8 +22,12 @@ with zipfile.ZipFile(args.editor) as z:
     assert 'ExpansionStudio/'+script in z.namelist()
 with args.port.open('rb') as f:
     assert f.read(2) == (b'MZ' if windows else b'\x7fE')
-with args.editor.open('rb') as src, args.output.open('xb') as dest:
-    shutil.copyfileobj(src, dest)
+if args.consume_editor:
+    args.output.hardlink_to(args.editor)
+    args.editor.unlink()
+else:
+    with args.editor.open('rb') as src, args.output.open('xb') as dest:
+        shutil.copyfileobj(src, dest)
 with zipfile.ZipFile(args.output, 'a', zipfile.ZIP_DEFLATED, compresslevel=2) as z:
     prefix = 'ExpansionStudio/Game/'
     z.write(args.port, prefix+binary)

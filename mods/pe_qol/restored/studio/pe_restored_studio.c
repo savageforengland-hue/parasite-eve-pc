@@ -24,6 +24,89 @@ static StudioField fields[1000];
 static PeStudioMesh *floors[1000];
 #define LIMIT 128
 #define OWNER "studio"
+#include "pe_save_emission.h"
+#include "pe1/player_entity.h"
+#include "pe1/field_actor.h"
+typedef struct {
+    uint32_t schema, flags;
+    int16_t room, x, z, yaw;
+} StoryState;
+static int pending_restore, tracking;
+static int upgrade_story(void *out, const uint8_t *old, unsigned size, unsigned version) {
+    if (version!=1 || size!=8) return -1;
+    memset(out,0,sizeof(StoryState));
+    memcpy(out,old,size);
+    return 0;
+}
+static int story_loaded(void *ctx, void *user) {
+    (void)ctx; (void)user;
+    pending_restore=1;
+    tracking=0;
+    return 0;
+}
+typedef struct { char code[33]; } Story;
+static Story npc_story[LIMIT], door_story[LIMIT];
+static StoryState progress;
+static uint32_t schema;
+static int registered;
+static const PeSaveRecord story_record={
+    .name="pe_qol.studio_story", .version=2, .upgrade=upgrade_story, .data=&progress, .size=sizeof progress
+};
+
+/* Optional per-row prefix @schema:opcode,index,...|. */
+static int read_story(char **line, Story *story) {
+    char *p=*line;
+    *story=(Story){0};
+    if (*p!='@') return 1;
+    char *end;
+    unsigned long id=strtoul(p+1,&end,16);
+    if (end!=p+9 || *end!=':' || !id || id>UINT32_MAX || (schema && schema!=id)) return 0;
+    p=end+1;
+    int n=0;
+    while (*p && *p!='|') {
+        if (n>=32 || !strchr("+-?",p[0]) || p[1]<'A' || p[1]>96) return 0;
+        story->code[n++]=*p++;
+        story->code[n++]=*p++;
+    }
+    if (!n || *p!='|') return 0;
+    *line=p+1;
+    schema=(uint32_t)id;
+    return 1;
+}
+
+static int prepare_story(const Story *story, uint32_t *flags) {
+    *flags=progress.flags;
+    if (!story->code[0]) return 1;
+    if (progress.schema && progress.schema!=schema) {
+        pe_restored_text_show("Different Studio story. Load a matching save.");
+        return 0;
+    }
+    for (const char *p=story->code; *p; p+=2) {
+        uint32_t bit=UINT32_C(1)<<(p[1]-'A');
+        if (*p=='?' && !(*flags & bit)) {
+            pe_mod_log("pe_qol","Studio requirement missing: %d",p[1]-'A');
+            pe_restored_text_show("Locked. Something is missing.");
+            return 0;
+        }
+        if (*p=='+') *flags|=bit;
+        if (*p=='-') *flags&=~bit;
+    }
+    if (*flags!=progress.flags && (!registered || pe_save_enable_record(&story_record)!=0)) {
+        pe_restored_text_show("No space for Studio progress in this save.");
+        pe_mod_log("pe_qol","Studio save admission failed");
+        return 0;
+    }
+    return 1;
+}
+
+static void commit_story(uint32_t flags) {
+    if (flags!=progress.flags) {
+        progress.schema=schema;
+        progress.flags=flags;
+        pe_mod_log("pe_qol","Studio story flags %08X",(unsigned)flags);
+    }
+}
+
 typedef struct StudioNpc {
     int room, view, donor, slot, disc, x, y, z, yaw, radius;
     char name[64], text[257];
@@ -131,6 +214,10 @@ static void studio_init(const char *mod, int *enabled) {
     const char *path=SDL_getenv("PE_STUDIO_NPCS");
     for (int i=451;i<1000;i++) { free(floors[i]); floors[i]=NULL; }
     memset(fields,0,sizeof fields);
+    pending_restore=tracking=0;
+    pe_hook_add(PE_HOOK_SAVE_READ,story_loaded,NULL,PE_PRIORITY_NORMAL,mod);
+    schema=0;
+    registered=pe_save_register_conditional(&story_record)==0;
     s_module_enabled=enabled;
     s_count=0; s_door_count=0;
     memset(s_room_carriers,0,sizeof s_room_carriers);
@@ -168,14 +255,16 @@ static void studio_init(const char *mod, int *enabled) {
     if (doors && *doors) {
         FILE *file=pe_file_open(doors,"rb");
         if (file) {
-            char line[256]; int row=0;
+            char line[384]; int row=0;
             while (fgets(line,sizeof line,file)) {
                 row++;
                 if (line[0]=='#' || line[0]=='\n' || line[0]=='\r') continue;
                 if (!strchr(line,'\n') && !feof(file)) { pe_mod_log(mod,"Studio doors: line %d too long",row); break; }
                 PeStudioDoor entry;
-                if (!pe_studio_door_parse(line,&entry)) { pe_mod_log(mod,"Studio doors: invalid line %d",row); continue; }
+                char *record=line; Story story;
+                if (!read_story(&record,&story) || !pe_studio_door_parse(record,&entry)) { pe_mod_log(mod,"Studio doors: invalid line %d",row); continue; }
                 if (s_door_count==LIMIT) { pe_mod_log(mod,"Studio doors: maximum %d entries",LIMIT); break; }
+                door_story[s_door_count]=story;
                 s_doors[s_door_count++]=entry;
             }
             fclose(file);
@@ -185,20 +274,51 @@ static void studio_init(const char *mod, int *enabled) {
     if (!path || !*path) return;
     FILE *f=pe_file_open(path,"rb");
     if (!f) { pe_mod_log(mod,"Studio NPCs: could not open %s",path); return; }
-    char line[1024]; int row=0;
+    char line[1152]; int row=0;
     while (fgets(line,sizeof line,f)) {
         row++;
         if (line[0]=='#' || line[0]=='\n' || line[0]=='\r') continue;
         if (!strchr(line,'\n') && !feof(f)) { pe_mod_log(mod,"Studio NPCs: line %d too long",row); break; }
         StudioNpc entry;
-        if (!parse_row(line,&entry)) { pe_mod_log(mod,"Studio NPCs: invalid line %d",row); continue; }
+        char *record=line; Story story;
+        if (!read_story(&record,&story) || !parse_row(record,&entry)) { pe_mod_log(mod,"Studio NPCs: invalid line %d",row); continue; }
         if (s_count==LIMIT) { pe_mod_log(mod,"Studio NPCs: maximum %d entries",LIMIT); break; }
+        npc_story[s_count]=story;
         s_rows[s_count++]=entry;
     }
     fclose(f);
     pe_mod_log(mod,"Studio NPCs: %d entries loaded",s_count);
 }
+static void start_tracking(int room) {
+    int restore=pending_restore;
+    tracking=pending_restore=0;
+    if (room<451 || room>999 || !floors[room] || !g_PlayerEntity ||
+        g_CollisionDb!=&floors[room]->db || (progress.schema && progress.schema!=schema)) return;
+    if (!registered || pe_save_enable_record(&story_record)!=0) {
+        pe_mod_log("pe_qol","Studio position unavailable for this save");
+        return;
+    }
+    tracking=room;
+    FieldActor *a=g_PlayerEntity;
+    if (restore && progress.room==room) {
+        for (unsigned i=0;i<floors[room]->ntriangles;i++) {
+            CollisionTriangleXZ *face=&floors[room]->triangles[i];
+            if (!Geo_PointInTri(face,progress.x,progress.z)) continue;
+            a->pos_x=a->base_x=progress.x*65536;
+            a->pos_z=a->base_z=progress.z*65536;
+            a->rot_y=a->saved_rot_y=progress.yaw;
+            a->collision_face=a->collision_face_mirror=face;
+            pe_mod_log("pe_qol","Studio restored M%03d at %d,%d",room,progress.x,progress.z);
+            break;
+        }
+    }
+    progress.room=room;
+    progress.x=a->pos_x>>16;
+    progress.z=a->pos_z>>16;
+    progress.yaw=a->rot_y;
+}
 static void studio_scene(int room) {
+    start_tracking(room);
     pe_npc_despawn_owner(OWNER);s_active=0;
     for(int i=0;i<s_count;i++) {
         StudioNpc *a=&s_rows[i];
@@ -233,6 +353,11 @@ static int studio_floor(int x, int z) {
 }
 static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
     (void)y;
+    if (tracking && room==tracking && g_PlayerEntity) {
+        progress.x=x;
+        progress.z=z;
+        progress.yaw=g_PlayerEntity->rot_y;
+    }
     for (int i=0;i<s_count;i++) {
         StudioNpc *a=&s_rows[i]; double nx,nz; int yaw;
         if (a->room!=room || a->handle<0 || a->route_blocked ||
@@ -251,8 +376,14 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
     }
     if ((pressed & PE_RESTORED_BTN_CROSS) && s_active) {
         PeNpcSpec npc;
-        if (pe_npc_find_near(x,z,OWNER,&npc)>=0 && npc.dialogue && (npc.view_group<0 || npc.view_group==(int)g_GeomScroll.state.position.groupSelect)) {
+        int handle=pe_npc_find_near(x,z,OWNER,&npc);
+        if (handle>=0 && npc.dialogue && (npc.view_group<0 || npc.view_group==(int)g_GeomScroll.state.position.groupSelect)) {
+            int index=0;
+            while (index<s_count && (s_rows[index].room!=room || s_rows[index].handle!=handle)) index++;
+            uint32_t flags;
+            if (index==s_count || !prepare_story(&npc_story[index],&flags)) return;
             int shown=pe_restored_text_show(npc.dialogue);
+            if (shown) commit_story(flags);
             pe_mod_log("pe_qol","Studio NPC %s dialogue %s",npc.name,shown ? "opened" : "unavailable");
             if (shown) return;
         }
@@ -265,6 +396,9 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
             if (!token || !studio_has_room(door->target)) {
                 pe_mod_log("pe_qol","Studio door target M%03d is unavailable",door->target); return;
             }
+            uint32_t flags;
+            if (!prepare_story(&door_story[i],&flags)) return;
+            commit_story(flags);
             /* A disc room's entry script understands its real neighbours, not a Studio id. */
             int previous = room > 450 && room <= 999 ? s_room_carriers[room] : room;
             pe_restored_transfer(token,(uint32_t)previous,"studio-door");

@@ -1,4 +1,4 @@
-# Expansion Studio 0.10.0 • Offline desktop preview
+# Expansion Studio 0.11.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -78,7 +78,15 @@ For a native NPC on an original disc scene, select an NPC, choose Torres or Wayn
 5. Add a Door, enable its native exit, enter a destination map number and drag it onto the mesh. Add another native door in the starting disc room targeting your Studio number. On a disc room use Pick native exit position. The playtest Destination selector is separate from the game map number.
 6. Choose Game content → Install into bundled game. Start the bundled game with Disc 1. Enable All mods, PE Enhancements and RE rooms in F1 and restart. Press interact near a sparkle or an NPC. To use the companion Independent-451.json project, choose Open after reading Disc 1. The entrance is on the right in M002 outside Carnegie Hall. The exit on the right of M451 leads to M003.
 
-Use a disposable save. A Studio field uses the M002 archive for the player's model, resource tables and room loading. Its scene task list, camera, actors and collision are replaced. On return to a disc room the port identifies the previous map as M002. Disc destinations can run story logic or expect a different entrance. Keep matching content installed. Save restoration inside custom fields is unverified. General Studio event chains, custom battle encounters, custom GLB actors and arbitrary script bytecode do not run in these fields.
+Use a disposable save. A Studio field uses the M002 archive for the player's model, resource tables and room loading. Its scene task list, camera, actors and collision are replaced. On return to a disc room the port identifies the previous map as M002. Disc destinations can run story logic or expect a different entrance. Keep matching content installed. The subway test covers loading a card block and quick loading on Disc 1. Test each new route with a spare save. General Studio event chains, custom battle encounters, custom GLB actors and arbitrary script bytecode do not run in these fields.
+
+### The subway pass and story progress
+
+Open Subway-Pass.json with Disc 1, install it from Game content, then launch the bundled game. In M002 outside Carnegie Hall, interact with the sparkle on the right. In the subway, try the far exit before talking to Torres. Talk to him, then try the exit again. The pass is consumed on departure.
+
+In Field, select a native NPC and choose Edit events. Give or Flag sets a named story flag. Select a native Door and choose Edit exit conditions. Choose the flag under Require an existing flag. Add Take after Require to consume a one-use pass. Each interaction can run 16 commands and the project supports 32 distinct names. These are story flags, separate from the inventory. Checks run in order and a missing requirement cancels the whole interaction.
+
+For a checkpoint, enable Quick save and use F10 while standing in a free field. F11 reloads the selected slot. Keep your own save backup. Story flags and the last free-field player position and facing are stored with the save. Routes restart on room entry. A position outside a changed floor falls back to Start. Keep the same Studio content installed. Changing the starting room ID or the set of flag names changes the story identifier, so use a fresh save after such edits. A mismatched story blocks scripted interactions. Keep the same mod settings and use separate slots for different projects.
 
 For an enemy imported into the port's F1 > Import system, enter its exact installed pack name in Enemies. Assign an existing native attack slot to each Studio Attack action and choose Export native battle rules. Put Studio-Battles.tsv in Game/Studio-Content. Rules override the matching imported pack's HP and up to four actions in the F1 fight picker. Attack, Heal and Wait actions follow their HP thresholds and repeat. Heal restores HP up to the maximum; Wait spends one charged turn. The pack provides the model, animations, range and existing battle AI. Message and arbitrary Studio battles are not exported.
 
