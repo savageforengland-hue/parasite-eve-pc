@@ -14,7 +14,7 @@ with sync_playwright() as pw:
  with p.expect_file_chooser() as f:click('Choose disc image')
  f.value.set_files(sys.argv[1]);p.locator('article canvas').wait_for()
  p.locator('.maplist button').filter(has_text='M002').first.click();click('Use in selected room');click('＋ NPC')
- fill('Name','Torres');fill('Dialogue','Torres: This is a test.');p.get_by_label('Native disc model').select_option('torres');click('Pick native floor position')
+ fill('Name','Torres');fill('Dialogue','Torres: This is a test.');p.get_by_label('Native game model').select_option('torres');click('Pick native floor position')
  cv=p.locator('#field');box=cv.bounding_box();cv.click(position={'x':790/960*box['width'],'y':310/540*box['height']});p.get_by_label('Native world X').wait_for()
  click('Room settings')
  with p.expect_file_chooser() as f:click('Import background')

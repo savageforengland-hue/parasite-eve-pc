@@ -1,3 +1,4 @@
+import { bakeActor } from "./actor.mjs";
 import { swap } from "./swap.mjs";
 import { advanceNpc } from "./npc.mjs";
 import { compile, dialogueEditor } from "./dialogue.js";
@@ -555,7 +556,9 @@ function nativeNpcsText(required = true) {
     )) {
       const ref = nativeRoomRef(room);
       if (!ref) throw Error(room.name + " needs a linked native scene.");
-      const donor = { torres: [52, 3], wayne: [48, 2] }[npc.nativeDonor];
+      if (npc.nativeDonor==="custom" && !p.models.some(m=>m.id===npc.model))
+        throw Error(npc.name+" • Select an imported NPC model.");
+      const donor = { custom:[0,rows.length+1], torres: [52, 3], wayne: [48, 2] }[npc.nativeDonor];
       const pos=room.independent ? world(room,npc,npc.name) : null;
       const coords = pos ? [pos.x,0,pos.z,npc.nativeYaw,npc.nativeRadius] : [
         npc.nativeX,
@@ -603,7 +606,7 @@ function nativeNpcsText(required = true) {
       );
     }
   if (!rows.length && required)
-    throw Error("Choose a native disc model and position for an NPC first.");
+    throw Error("Choose a native game model and position for an NPC first.");
   if (!rows.length) return "";
   const perMap = new Map();
   for (const row of rows) {
@@ -622,7 +625,29 @@ function nativeNpcsText(required = true) {
     "\n"
   );
 }
-function exportNativeNpcs() {
+async function actorFiles(){
+  const files={};
+  let slot=0,total=0;
+  for(const room of p.rooms) for(const npc of room.objects){
+    if(npc.kind!=="NPC" || !npc.nativeDonor) continue;
+    slot++;
+    if(npc.nativeDonor!=="custom") continue;
+    try{
+      const bytes=await bakeActor(p.models.find(m=>m.id===npc.model),npc,loadNpcAsset);
+      total+=bytes.length;
+      if(total>64*1024*1024)throw Error("Reduce the combined NPC animation size to under 64 MB.");
+      files["actors/N"+String(slot).padStart(3,"0")+".snm"]=bytes;
+    }catch(e){throw Error(npc.name+" • "+e.message);}
+  }
+  return files;
+}
+async function exportNativeNpcs() {
+  if(p.rooms.some(r=>r.objects.some(o=>o.nativeDonor==="custom"))){
+    const rows=nativeNpcsText();
+    const files=await actorFiles();
+    files["Studio-NPCs.tsv"]=strToU8(rows);
+    return save("Studio-NPCs.zip",zipSync(files,{level:3}));
+  }
   save("Studio-NPCs.tsv", nativeNpcsText());
 }
 function nativeDoorsText(required = true) {
@@ -705,7 +730,7 @@ async function gameContentFiles() {
     doors = nativeDoorsText(false),
     battles = nativeBattlesText(false),
     fields = await nativeBackgroundFiles(false),
-    files = {};
+    files = await actorFiles();
   for (const [name, contents] of Object.entries(fields))
     files["fields/" + name] = contents;
   if (rooms) files["Studio-Rooms.tsv"] = strToU8(rooms);
@@ -715,7 +740,7 @@ async function gameContentFiles() {
   if (!Object.keys(files).length)
     throw Error("Choose a native background, NPC, exit or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. NPCs use donor models from Disc 1 and their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. Keep the actors folder beside Studio-NPCs.tsv for imported models. Disc NPCs use their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -854,9 +879,9 @@ function verify(v) {
         throw Error("Invalid native NPC camera setting");
       if (
         o.nativeDonor != null &&
-        !["", "torres", "wayne"].includes(o.nativeDonor)
+        !["", "torres", "wayne", "custom"].includes(o.nativeDonor)
       )
-        throw Error("Invalid native disc model");
+        throw Error("Invalid native game model");
       if (o.dialogue != null && typeof o.dialogue !== "string")
         throw Error("Invalid NPC dialogue");
       if (
@@ -970,7 +995,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.11.0");
+  $("i", panel, "EXPANSION STUDIO   /   0.12.0");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -2185,7 +2210,7 @@ function fieldView(mid, right) {
         r.lens ??= 320; r.depth ??= 2400;
         field(right,"Focal length (200–800)",r,"lens");
         field(right,"Camera distance (1000–6000)",r,"depth");
-        hint(right,"Disc 1 • Fixed 45° camera. Import an image and draw a walk area. Drag Start, NPCs and exits onto the floor. Use native exits and disc NPCs. Use Events to grant a pass or lock an exit.");
+        hint(right,"Disc 1 • Fixed 45° camera. Import an image and draw a walk area. Drag Start, NPCs and exits onto the floor. Choose a native game model for each NPC. Use Events to grant a pass or lock an exit.");
       } else hint(right, "Choose a disc template and import a background. This experimental room has its own number and Studio content, but uses the template’s camera, collision and original scripts. Test only with a disposable save.");
     }
 
@@ -2307,7 +2332,7 @@ function fieldView(mid, right) {
       field(right, "Run once on first room entry", obj, "enter");
     }
     if (obj.kind === "NPC") {
-      field(right, "NPC model", obj, "model", none(p.models));
+      field(right, "NPC model", obj, "model", none(p.models),()=>{obj.npcClip=0;render();});
       obj.dialogue ??= "";
       field(right, "Dialogue", obj, "dialogue", "textblock");
       obj.npcClip ??= 0;
@@ -2352,12 +2377,18 @@ function fieldView(mid, right) {
       }
       h(right, "Native game NPC");
       obj.nativeDonor ??= "";
-      field(right, "Native disc model", obj, "nativeDonor", [
+      field(right, "Native game model", obj, "nativeDonor", [
+        { id:"custom",name:"Use selected NPC model and clip" },
         { id: "", name: "— None —" },
         { id: "torres", name: "Torres · Disc 1" },
         { id: "wayne", name: "Wayne · Disc 1" },
       ]);
       if (obj.nativeDonor) {
+        if(obj.nativeDonor==="custom"){
+          obj.nativeHeight??=420;
+          field(right,"Model height (50–2000)",obj,"nativeHeight");
+          hint(right,"Choose an NPC model and animation above. One clip loops while stationary and on patrol. Use an in-place clip. Textures become triangle colors.");
+        }
         obj.nativeY ??= 0;
         obj.nativeYaw ??= 0;
         obj.nativeRadius ??= 260;
@@ -2365,7 +2396,7 @@ function fieldView(mid, right) {
         if (r.independent) {
           field(right,"Native facing (0–4095)",obj,"nativeYaw");
           field(right,"Talk radius",obj,"nativeRadius");
-          hint(right,"Drag the NPC onto the mesh. The game uses the Studio route and idle animation. Use one line of plain English.");
+          hint(right,"Drag the NPC onto the mesh. The game uses the Studio route and selected animation. Use one line of plain English.");
         } else {
         if (Number.isInteger(obj.nativeX) && Number.isInteger(obj.nativeZ)) {
           field(right, "Native world X", obj, "nativeX");
@@ -2412,12 +2443,12 @@ function fieldView(mid, right) {
         }
         }
         btn(right, "Export native NPCs", exportNativeNpcs);
-        if (!r.independent) hint(
+        if (!r.independent && obj.nativeDonor!=="custom") hint(
           right,
-          "Native NPCs use the selected disc model and its idle animation, including while moving. Native routes use separate floor points. Text must be one line of plain English.",
+          "Disc NPCs use the selected disc model and its idle animation, including while moving. Native routes use separate floor points. Text must be one line of plain English.",
         );
       } else
-        hint(right, "Studio models and playtest routes appear in Studio playtests.");
+        hint(right, "To export an imported model, choose Use selected NPC model and clip under Native game model.");
     } else if (obj.kind !== "Enemy" || !obj.enemyId)
       field(right, "Portrait model", obj, "model", none(p.models));
     btn(right, "Edit events (" + obj.events.length + ")", () => {
@@ -2584,7 +2615,7 @@ function nativeContentView(left, mid, right) {
     ],
     [
       "NPCs · " + npcs,
-      "Add Torres or Wayne and one line of dialogue. In independent rooms, drag the marker and draw its route.",
+      "Use your imported NPC model or choose Torres or Wayne. In independent rooms, drag the marker and draw its route.",
       "Set up an NPC",
       "Field",
     ],
@@ -2635,7 +2666,7 @@ function nativeContentView(left, mid, right) {
   );
   hint(
     right,
-    "Independent rooms export the drawn floor, Start, disc NPC dialogue, routes, story flags and native exits. GLB actors and general event scripts stay in Studio.",
+    "Independent rooms export the drawn floor, Start, disc NPC dialogue, routes, story flags and native exits. Imported NPCs use one looping clip. General event scripts stay in Studio.",
   );
 }
 function enemyLibrary(left, mid, right) {

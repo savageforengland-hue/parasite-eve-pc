@@ -20,6 +20,7 @@
 
 #include "pe1/studio_room.h"
 #include "pe_studio_mesh.h"
+#include "pe_studio_actor.h"
 static StudioField fields[1000];
 static PeStudioMesh *floors[1000];
 #define LIMIT 128
@@ -111,6 +112,8 @@ typedef struct StudioNpc {
     int room, view, donor, slot, disc, x, y, z, yaw, radius;
     char name[64], text[257];
     PeStudioRoute route;
+    StudioActor *actor;
+    int current_yaw;
     int handle, route_blocked, route_logged;
 } StudioNpc;
 static StudioNpc s_rows[LIMIT];
@@ -162,7 +165,7 @@ static int parse_row(char *line, StudioNpc *out) {
     char *route=strchr(separator,'\t');
     if (route) *route++=0;
     if ((route && !pe_studio_route_parse(&a.route,a.x,a.z,route)) || !safe_text(name,63) || !safe_text(separator,256) ||
-        a.room<1 || a.room>999 || a.view < -1 || a.view>127 || a.donor<1 || a.donor>450 ||
+        a.room<1 || a.room>999 || a.view < -1 || a.view>127 || a.donor<0 || a.donor>450 || (!a.donor && (a.slot<1 || a.slot>128)) ||
         a.slot<0 || a.slot>255 || a.disc<1 || a.disc>2 || a.x < -32768 || a.x>32767 ||
         a.y < -32768 || a.y>32767 || a.z < -32768 || a.z>32767 || a.yaw<0 || a.yaw>4095 ||
         a.radius<1 || a.radius>2000) return 0;
@@ -319,6 +322,10 @@ static void start_tracking(int room) {
 }
 static void studio_scene(int room) {
     start_tracking(room);
+    for (int i=0;i<s_count;i++) {
+        studio_actor_free(s_rows[i].actor);
+        s_rows[i].actor=NULL;
+    }
     pe_npc_despawn_owner(OWNER);s_active=0;
     for(int i=0;i<s_count;i++) {
         StudioNpc *a=&s_rows[i];
@@ -326,7 +333,13 @@ static void studio_scene(int room) {
         PeNpcSpec spec={.owner=OWNER,.name=a->name,.donor_map=a->donor,.donor_slot=(uint8_t)a->slot,
             .disc=(uint8_t)a->disc,.x=a->x,.y=a->y,.z=a->z,.yaw=a->yaw,.talk_radius=a->radius,
             .view_group=a->view,.dialogue=a->text};
-        a->handle=pe_npc_spawn(&spec);
+        a->current_yaw=a->yaw;
+        if (a->donor) a->handle=pe_npc_spawn(&spec);
+        else {
+            a->actor=studio_actor_load(SDL_getenv("PE_STUDIO_NPCS"),a->slot);
+            a->handle=a->actor ? pe_npc_spawn_external(&spec) : -1;
+            if (a->handle<0) pe_mod_log("pe_qol","Studio custom NPC %s unavailable",a->name);
+        }
         a->route.x=a->x; a->route.z=a->z; a->route.target=a->route.count>1 ? 1 : 0;
         a->route_blocked=0; a->route_logged=0;
         if(a->handle>=0) s_active++;
@@ -372,6 +385,7 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
             pe_mod_log("pe_qol","Studio NPC %s route started at (%d, %d)",a->name,(int)nx,(int)nz);
             a->route_logged=1;
         }
+        a->current_yaw=yaw;
         pe_npc_set_pose(a->handle,(int)nx,a->y,(int)nz,yaw);
     }
     if ((pressed & PE_RESTORED_BTN_CROSS) && s_active) {
@@ -409,6 +423,12 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
 static void studio_foreground(int room,void *ordering,int slot) {
     (void)room;(void)ordering;(void)slot;
     if(s_active)pe_npc_draw_owner(OWNER);
+    for (int i=0;i<s_count;i++) {
+        StudioNpc *a=&s_rows[i];
+        if (!a->actor || a->handle<0 || a->room!=room ||
+            (a->view>=0 && a->view!=g_GeomScroll.state.position.groupSelect)) continue;
+        studio_actor_draw(a->actor,ordering,slot,(int)a->route.x,a->y,(int)a->route.z,a->current_yaw);
+    }
     for (int i=0;i<s_door_count;i++) {
         const PeStudioDoor *d=&s_doors[i];
         if (d->room!=room || (d->view>=0 && d->view!=(int)g_GeomScroll.state.position.groupSelect)) continue;

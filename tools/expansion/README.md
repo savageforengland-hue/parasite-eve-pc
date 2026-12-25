@@ -1,4 +1,4 @@
-# Expansion Studio 0.11.0 • Offline desktop preview
+# Expansion Studio 0.12.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -53,9 +53,13 @@ Choose a room, import your own background, and position Start on the floor. Sele
 
 ## Add an NPC
 
+For an animated NPC in the bundled game, import a self-contained GLB under Models. Select the NPC in the field, set **NPC model** and **NPC animation**, then choose **Use selected NPC model and clip** under **Native game model**. Adjust height and facing, add dialogue and a route, then choose **Game content → Install into bundled game**. Keep the actors folder together with Studio-NPCs.tsv when moving content.
+
+Use an in-place clip. The game loops one clip even when stopped and moves the NPC along the route separately. The exporter samples posed vertices and converts textures to one shaded color per triangle. Keep each actor within 20,000 vertices, 20,000 triangles, 60 seconds, 600 sampled poses and 8 MB. Shorten the clip or simplify the mesh if needed.
+
 Import a self-contained GLB, FBX or OBJ in Models. In Field choose + NPC and select the NPC to edit its name, model, dialogue and embedded animation. Choose Draw walking route, click waypoints on the field, then choose Finish route. The route returns to the starting point. Adjust speed, undo points or clear the route. Dialogue appears when the player approaches and interacts. Event commands can add more actions. Save the project to keep the NPC and its imported model.
 
-In Studio playtests, animated NPC models are composited over the background. NPC routes stop at walls or the walkable area. Routes do not automatically avoid obstacles and are not native game scripts. These NPCs do not appear in the PC port. Models, animation clips and dialogue in your projects are supplied by you.
+In Studio playtests, animated NPC models are composited over the background. NPC routes stop at walls or the walkable area. Routes do not automatically avoid obstacles and are not native game scripts. Models, animation clips and dialogue in your projects are supplied by you.
 
 ## Create reusable enemies
 
@@ -67,18 +71,18 @@ In Field add an Enemy marker and select the definition. Several markers in diffe
 
 The bundled modified port can load three kinds of optional Studio content. Open Game content and choose Install into bundled game to install prepared files together, then choose Start bundled game. Existing Studio content is moved to a dated backup inside Game. You can also save a ZIP and install it manually. On the Field tab, import a background from an original disc scene and choose Export native backgrounds. Extract the PNG files to Game/Studio-Content/fields. Existing projects with imported images can link a target by selecting a disc scene and choosing Link as native background target. The image replaces that map and camera view on either disc. The original room, camera, walk mesh and story scripts remain in use. A single image has no native animated layers or foreground masks.
 
-For a native NPC on an original disc scene, select an NPC, choose Torres or Wayne under Native disc model, pick a position on a green native floor triangle, enter one-line English dialogue, and choose Export native NPCs. Place Studio-NPCs.tsv in Game/Studio-Content. Native NPCs use models and idle animations from Disc 1. Pick native route points on the original scene and finish the route. The NPC follows them and loops back to its start, stopping if a step leaves the native floor. Movement uses its idle animation and fixed height. Keep route segments on one floor level and check them in game. Studio models, playtest routes and animation selections do not transfer. Up to eight NPCs may be active at once.
+For a native NPC on an original disc scene, select an NPC, choose Torres or Wayne under Native game model, pick a position on a green native floor triangle, enter one-line English dialogue, and choose Export native NPCs. Place Studio-NPCs.tsv in Game/Studio-Content. Disc NPCs use models and idle animations from Disc 1. Pick native route points on the original scene and finish the route. The NPC follows them and loops back to its start, stopping if a step leaves the native floor. Movement uses its idle animation and fixed height. Keep route segments on one floor level and check them in game. Use native floor points for routes on disc scenes. Up to eight NPCs may be active at once.
 
 ### Independent fields on North American Disc 1
 
 1. In Field, choose **＋ Independent room**. Each new room or copy gets its own number from 451 through 999. Existing separately numbered rooms keep legacy behavior until you enable **Independent room** in Room settings.
 2. Import your background. Drag Start to a clear part of the floor. Draw walk area around the floor, including Start, and choose Finish area. Use 3–18 corners and leave space around narrow paths for the player's collision radius. This exports a single flat floor. Walls in the Studio playtest do not cut holes in it.
 3. The camera looks down at 45 degrees. Increase focal length to enlarge characters or increase camera distance to make them smaller. Studio calculates all world positions again at export.
-4. Add an NPC, choose a native Disc 1 model and enter one line of English dialogue. Drag the marker onto the mesh. The ordinary Studio route supplies up to 16 patrol points. Keep the return path on the floor as well. NPCs use an idle animation while moving.
+4. Add an NPC, choose a disc or imported model under Native game model and enter one line of English dialogue. Drag the marker onto the mesh. The ordinary Studio route supplies up to 16 patrol points. Keep the return path on the floor as well. Disc NPCs use an idle animation while moving.
 5. Add a Door, enable its native exit, enter a destination map number and drag it onto the mesh. Add another native door in the starting disc room targeting your Studio number. On a disc room use Pick native exit position. The playtest Destination selector is separate from the game map number.
 6. Choose Game content → Install into bundled game. Start the bundled game with Disc 1. Enable All mods, PE Enhancements and RE rooms in F1 and restart. Press interact near a sparkle or an NPC. To use the companion Independent-451.json project, choose Open after reading Disc 1. The entrance is on the right in M002 outside Carnegie Hall. The exit on the right of M451 leads to M003.
 
-Use a disposable save. A Studio field uses the M002 archive for the player's model, resource tables and room loading. Its scene task list, camera, actors and collision are replaced. On return to a disc room the port identifies the previous map as M002. Disc destinations can run story logic or expect a different entrance. Keep matching content installed. The subway test covers loading a card block and quick loading on Disc 1. Test each new route with a spare save. General Studio event chains, custom battle encounters, custom GLB actors and arbitrary script bytecode do not run in these fields.
+Use a disposable save. A Studio field uses the M002 archive for the player's model, resource tables and room loading. Its scene task list, camera, actors and collision are replaced. On return to a disc room the port identifies the previous map as M002. Disc destinations can run story logic or expect a different entrance. Keep matching content installed. The subway test covers loading a card block and quick loading on Disc 1. Test each new route with a spare save. General Studio event chains, custom battle encounters and arbitrary script bytecode do not run in these fields.
 
 ### The subway pass and story progress
 

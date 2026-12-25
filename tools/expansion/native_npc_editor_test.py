@@ -13,7 +13,7 @@ with sync_playwright() as pw:
  f.value.set_files(sys.argv[1]);p.locator('article canvas').wait_for()
  p.locator('.maplist button').filter(has_text='M002').first.click();click('Use in selected room');click('＋ NPC')
  p.get_by_label('Dialogue',exact=True).fill('Torres: Welcome to the station.');p.get_by_label('Dialogue',exact=True).press('Tab')
- p.get_by_label('Native disc model').select_option('torres');click('Pick native floor position')
+ p.get_by_label('Native game model').select_option('torres');click('Pick native floor position')
  cv=p.locator('#field');box=cv.bounding_box();cv.click(position={'x':790/960*box['width'],'y':310/540*box['height']})
  p.get_by_label('Native world X').wait_for()
  click('Pick native route points')

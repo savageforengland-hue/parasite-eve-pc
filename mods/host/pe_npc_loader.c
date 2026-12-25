@@ -165,6 +165,17 @@ void pe_npc_despawn_all(void) {
     for (i = 0; i < PE_NPC_MAX_SLOTS; ++i) pe_npc_despawn(i);
 }
 
+int pe_npc_spawn_external(const PeNpcSpec *spec) {
+    if (!spec || !spec->owner) return -1;
+    for (int i=0;i<PE_NPC_MAX_SLOTS;i++) {
+        if (s_slots[i].active) continue;
+        s_slots[i].spec=*spec;
+        s_slots[i].active=1;
+        return i;
+    }
+    return -1;
+}
+
 int pe_npc_spawn(const PeNpcSpec *spec) {
     const SceneRoomSectorRange *rr;
     uint8_t *room_scratch = NULL, *room_tex = NULL, *room_data = NULL;

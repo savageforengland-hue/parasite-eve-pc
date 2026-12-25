@@ -26,6 +26,8 @@ typedef struct PeNpcSpec {
 
 /* Spawn a cross-room 3D NPC. Returns handle 0..PE_NPC_MAX_SLOTS-1, or -1 on failure. */
 int pe_npc_spawn(const PeNpcSpec *spec);
+/* Reserve a talk/pose slot when the owner renders its own model. */
+int pe_npc_spawn_external(const PeNpcSpec *spec);
 
 /* Despawn by handle, by owner tag, or all active NPCs. */
 void pe_npc_despawn(int handle);
