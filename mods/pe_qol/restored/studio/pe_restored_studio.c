@@ -412,11 +412,35 @@ static int play_scene(int room) {
     if (!strncmp(line,"/arena ",7)) {
         camera_pose(0,0,0);
         const PeStudioFight *api=pe_service_get("studio_fight",1);
-        int x,z,n=0;
+        PeStudioSpawn team[3]={0};
+        char *entry=line+7;
+        int count=0, group=!strncmp(entry,"team ",5);
+        if (group) entry+=5;
         scene.npc=NULL;
-        if (*scene.next || sscanf(line+7,"%6d %6d %n",&x,&z,&n)!=2 || !n ||
-            x < -32768 || x>32767 || z < -32768 || z>32767 || !studio_floor(x,z) ||
-            !api || !api->start(line+7+n,1,1,x,z,commit_story,scene.flags))
+        while (*entry && count<3) {
+            PeStudioSpawn *slot=&team[count];
+            int n=0;
+            if (sscanf(entry,"%6d %6d %n",&slot->x,&slot->z,&n)!=2 || !n ||
+                slot->x < -32768 || slot->x>32767 || slot->z < -32768 || slot->z>32767 ||
+                !studio_floor(slot->x,slot->z)) break;
+            entry+=n;
+            int len=(int)strlen(entry);
+            if (group) {
+                n=0;
+                if (sscanf(entry,"%2d:%n",&len,&n)!=1 || !n) break;
+                entry+=n;
+            }
+            if (len<1 || len>31 || strlen(entry)<(size_t)len) { count=0; break; }
+            memcpy(slot->name,entry,len);
+            entry+=len;
+            for (int i=0;i<count;i++)
+                if (team[i].x==slot->x && team[i].z==slot->z) {
+                    pe_restored_text_show("Separate the enemy spawns."); return 1;
+                }
+            count++;
+        }
+        if (*scene.next || *entry || !count || !api ||
+            !api->start(NULL,count,team,commit_story,scene.flags))
             pe_restored_text_show("Arena unavailable. Check spawn and pack.");
         return 1;
     }
@@ -425,7 +449,7 @@ static int play_scene(int room) {
         const PeStudioFight *api=pe_service_get("studio_fight",1);
         scene.npc=NULL;
         if (*scene.next || line[7]<'1' || line[7]>'3' || (line[8] && line[8]!=' ') ||
-            !api || !api->start(line[8] ? line+9 : "",line[7]-'0',0,0,0,commit_story,scene.flags))
+            !api || !api->start(line[8] ? line+9 : "",line[7]-'0',NULL,commit_story,scene.flags))
             pe_restored_text_show("Fight unavailable. Check Enemy import and pack.");
         return 1;
     }

@@ -1,7 +1,7 @@
 from pathlib import Path
 import os,sys
 from enemy_import_fights import Game,CROSS,wait_battle,wait_home
-disc,content,root=[Path(a).resolve() for a in sys.argv[1:]]
+disc,content,root=[Path(a).resolve() for a in sys.argv[1:4]]
 root.mkdir()
 os.environ.update(PE_STUDIO_FIELDS=str(content/'fields'),PE_STUDIO_ROOMS=str(content/'Studio-Rooms.tsv'),
                   PE_STUDIO_DOORS=str(content/'Studio-Doors.tsv'),PE_STUDIO_NPCS=str(content/'Studio-NPCs.tsv'),PE_STUDIO_ENEMIES=str(content/'Studio-Battles.tsv'))
@@ -14,7 +14,12 @@ try:
  g.press(CROSS,50)
  g.press(CROSS,80)
  g.press(CROSS,90)
- assert wait_battle(g) and g.room()['map']=='451'
+ battle=wait_battle(g)
+ assert battle and g.room()['map']=='451'
+ if len(sys.argv)>4:
+    assert len(battle['enemies'])==int(sys.argv[4]) and all(e['on_floor'] for e in battle['enemies'])
+    g.adv(60)
+    g.raw(f'capture {root / "squad"}')
  assert 'Studio story flags 00000001' not in (g.config/'pe_mods.log').read_text()
  for i in range(170):
     state=g.battle()

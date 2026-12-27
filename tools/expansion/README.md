@@ -1,4 +1,4 @@
-# Expansion Studio 0.14.0 • Offline desktop preview
+# Expansion Studio 0.15.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -13,7 +13,7 @@ Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStud
 
 ## Live scene • experimental
 
-Use a separate test save. The port is not included. Copy Start-Live.cmd beside parasite-eve-pc.exe and run it there, or copy Start-Live.sh beside the Linux game and run sh Start-Live.sh. From a configured source checkout use python studio.py addons live. Use a trusted, mod-enabled build that supports PE_DEBUG_CONTROL. This opt-in file channel uses .pe-studio-live in your home directory. Close the game and launch normally to turn it off. Do not run multiple controllers at once.
+Use a separate test save. The desktop bundles include the port in Game. For editor-only builds, supply a compatible port. Copy Start-Live.cmd beside parasite-eve-pc.exe and run it there, or copy Start-Live.sh beside the Linux game and run sh Start-Live.sh. From a configured source checkout use python studio.py addons live. Use a trusted, mod-enabled build that supports PE_DEBUG_CONTROL. This opt-in file channel uses .pe-studio-live in your home directory. Close the game and launch normally to turn it off. Do not run multiple controllers at once.
 
 Keep the game visible in windowed mode and load a save. In Live scene choose Connect video and approve the game window. The feed is local. Read current room or Follow actors uses the file channel independently of video. The game must be running and may pause while unfocused. Return focus to it if replies stall. Open current map selects its disc map, then choose the correct camera manually.
 
@@ -105,24 +105,28 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Subway Duel · Expansion Studio 0.14.0
+# Subway Squad · Expansion Studio 0.15.0
 
 ## Play the example
 
-1. Extract the Linux x64 application and run ExpansionStudio. Choose your North American Disc 1 image.
-2. Open Subway-Duel.json. The project already contains the guard pack. Choose **Game content → Install into bundled game** and start the bundled game.
+1. Extract the x64 application and run ExpansionStudio.exe on Windows or ExpansionStudio on Linux. Choose your North American Disc 1 image.
+2. Open Subway-Squad.json. The project already contains the guard pack. Choose **Game content → Install into bundled game** and start the bundled game.
 3. Under **F1 → Manage mods**, enable All mods, PE Enhancements, RE rooms and Enemy import. Restart the game. Leave random battles enabled. Use a separate test save.
-4. At the right side of Carnegie Hall exterior M002, interact with the sparkle. Talk to Walker in the subway. Choose Yes and defeat the guard. The far door consumes the pass and leads to M003.
+4. At the right side of Carnegie Hall exterior M002, interact with the sparkle. Talk to Walker in the subway. Choose Yes and defeat all three guards. The far door consumes the pass and leads to M003.
 
-For manual installation, extract Subway-Duel-Content.zip inside an empty Game/Studio-Content folder and use Game/Start-Live.sh. Keep the actors, fields and foes folders alongside the TSV files. Back up other content first.
+For manual installation, extract Subway-Squad-Content.zip inside an empty Game/Studio-Content folder and use Game/Start-Live.cmd on Windows or Game/Start-Live.sh on Linux. Keep the actors, fields and foes folders alongside the TSV files. Back up other content first.
 
-## Edit the duel
+## Stage the fight
 
-Select Walker in Field. Under **Battle after Yes**, select Platform Guard, enable **Fight on this walk mesh** and choose **Pick enemy spawn**. Click the walkable floor away from Start. The red marker shows the spawn. One imported enemy can fight in the current field. The disc encounter and multi-enemy option still use M030.
+Select Walker in Field. Under **Battle after Yes**, select Platform Guard and enable **Fight on this walk mesh**. Choose **Add opponent** for a second or third enemy. Use each numbered placement button and click a separate walkable spot away from Start. The sample uses three copies of one guard.
 
-In Enemies, open Platform Guard and edit **Animate this strike**. The example rotates bone 6 around X from a wind-up of −35 degrees to 85 degrees at impact on frame 13. Recovery finishes on frame 32. Each action can animate one bone around one axis on top of the pack clip. Use the bundled game to see the strike. The Studio viewer shows the selected Studio model clip.
+## Animate a strike
 
-For your own enemy, use **Attach native pack ZIP**. Include enemy.json, model.bin, texture.bin and anims/*.bin at the root of a format 1 pack. The importer accepts up to 8 MB uncompressed with no sounds, 32 bones, 4096 vertices and 5120 triangles. Use unique pack names. The separate Guard.zip is provided for reuse.
+In Enemies, select Platform Guard and choose **Edit skeletal timeline**. Scrub to frame 15 to see the impact. Select a bone, change its X, Y or Z rotation and play the clip. Use root travel to move the whole body. Save the timeline, save the project and export **Game content** again to update the game.
+
+The 36-frame example uses seven keys across three bones and the root. Keys offset the source pose, with zero offsets at unkeyed endpoints. Choose smooth or linear interpolation. Each attack timeline supports 3–600 frames and up to 2,048 keys. Export needs a free animation slot per new clip within the 16-clip limit. The original attached pack stays unchanged.
+
+For your own enemy, use **Attach native pack ZIP**. Include enemy.json, model.bin, texture.bin and anims/*.bin at the root of a format 1 pack. The importer accepts up to 8 MB uncompressed with no sounds, 32 bones, 4096 vertices and 5120 triangles. Use unique pack names.
 
 ## Direct the camera
 
@@ -130,7 +134,7 @@ In either answer box, put each shot on a separate line. The four numbers set zoo
 
     /camera 150 -30 0 24
     /turn 2048
-    Win the duel for a pass.
+    Defeat the guards for a pass.
     /camera 100 0 0 20
 
 The first move takes 0.8 seconds at 30 frames per second. Use 100–200 percent zoom and 1–600 frames. Shifts must keep the entire frame covered. A shot holds during dialogue and resets before combat. These controls pan and zoom the existing view. They cannot reveal a new angle behind the background.

@@ -177,6 +177,8 @@ static void pe_scan(void) {
     const char *rules=SDL_getenv("PE_STUDIO_ENEMIES");
     if (!rules) return;
     const char *slash=strrchr(rules,'/');
+    const char *back=strrchr(rules,'\\');
+    if (back && (!slash || back>slash)) slash=back;
     if (!slash || (size_t)(slash-rules)+6>sizeof studio_dir) return;
     snprintf(studio_dir,sizeof studio_dir,"%.*s/foes",(int)(slash-rules),rules);
     scan_folder(studio_dir,1);
@@ -630,17 +632,31 @@ static void pe_begin(void) {
     s.active = 1;
 }
 
-static int local_x,local_z;
-int pe_enemy_battle_local_prepare(int x,int z) {
-    if (!s_armed || !pe_texture_load(s_roster[0])) return 0;
-    local_x=x; local_z=z;
+static PeStudioSpawn local_team[PE_FOES_MAX];
+int pe_enemy_battle_local_prepare(const PeStudioSpawn *team,const int *choices,int count) {
+    if (s.active || s_armed || count<1 || count>PE_FOES_MAX) return 0;
+    pe_free_resources();
+    for (int i=0;i<count;i++) {
+        char dir[1200];
+        if (pe_enemy_battle_pack_path(choices[i],dir,sizeof dir) ||
+            !(s_roster[i]=pe_load(dir)) || !pe_texture_load(s_roster[i])) {
+            pe_free_resources();
+            return 0;
+        }
+        local_team[i]=team[i];
+    }
+    for (int i=0;i<count;i++) pe_load_forms(s_roster[i]);
+    s_count=count;
+    s_armed=1;
+    s_send_away=0;
     return 1;
 }
 void pe_enemy_battle_local_join(void) {
     pe_begin();
     s_armed=0;
     s.joined=1;
-    pe_spawn(s_roster[0],local_x*65536,0,local_z*65536);
+    for (int i=0;i<s_count;i++)
+        pe_spawn(s_roster[i],local_team[i].x*65536,0,local_team[i].z*65536);
 }
 
 static void pe_end(const char *why) {

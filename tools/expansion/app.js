@@ -1,3 +1,4 @@
+import {openTimeline,bakeTimelines} from "./timeline.mjs";
 import { bakeActor } from "./actor.mjs";
 import { swap } from "./swap.mjs";
 import { advanceNpc } from "./npc.mjs";
@@ -578,11 +579,22 @@ function nativeChoice(npc,room) {
         throw Error(npc.name+" needs a linked enemy with a valid native pack name.");
       if(!(room.independent && npc.localBattle) && ![1,2,3].includes(npc.fightCount))throw Error("Choose 1–3 enemies.");
       if (room.independent && npc.localBattle) {
-        const q=npc.battleSpawn;
-        if (!q || ![q.x,q.y].every(Number.isFinite) || blocked(room,q.x,q.y))
-          throw Error(npc.name+" • Pick an enemy spawn on the walk mesh.");
-        const point=world(room,q,"Battle spawn");
-        fight="|/arena "+point.x+" "+point.z+" "+e.nativePack;
+        const spots=new Set();
+        const team=[{id:e.id,point:npc.battleSpawn},...(npc.allies||[])];
+        if (team.length>3) throw Error("An arena can hold three opponents.");
+        const records=team.map(({id,point:q},i)=>{
+          const name=p.enemies.find(x=>x.id===id)?.nativePack;
+          if(!name || !/^[ -~]{1,31}$/.test(name) || name.includes("|"))
+            throw Error("Select a valid enemy pack for opponent "+(i+1));
+          if (!q || ![q.x,q.y].every(Number.isFinite) || blocked(room,q.x,q.y))
+            throw Error(npc.name+" • Pick a walkable spawn for opponent "+(i+1));
+          const point=world(room,q,"Battle spawn");
+          const pos=point.x+" "+point.z+" ";
+          if(spots.has(pos))throw Error("Each enemy needs a separate spawn.");
+          spots.add(pos);
+          return pos+name.length+":"+name;
+        });
+        fight="|/arena team "+records.join("");
       } else fight="|/fight "+npc.fightCount+" "+e.nativePack;
     }
   }
@@ -775,6 +787,7 @@ function nativeBattlesText(required = true) {
     }
     if (rows.some((r) => r.startsWith(enemy.nativePack + "\t")))
       throw Error("Each native pack name must be unique.");
+    if(enemy.script.some(a=>a.timeline) && !enemy.packZip)throw Error("Attach the pack for "+enemy.name+" to export its timeline.");
     rows.push(
       [
         enemy.nativePack,
@@ -824,6 +837,7 @@ async function gameContentFiles() {
     files["fields/" + name] = contents;
   for(const [i,e] of p.enemies.entries()) if(e.packZip && e.nativePack){
     const pack=readPack(e.packZip);
+    bakeTimelines(pack.files,e.script);
     if(pack.name!==e.nativePack)throw Error("Restore the original pack name for "+e.name);
     for(const [path,bytes] of Object.entries(pack.files))files["foes/E"+String(i).padStart(3,"0")+"/"+path]=bytes;
   }
@@ -1089,7 +1103,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.14.0");
+  $("i", panel, "EXPANSION STUDIO   /   0.15.0");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -1834,7 +1848,7 @@ function initNpcImages(room, repaint) {
 }
 let nativePicking = null;
 let nativeRoutePicking = null;
-let routeEditing = null, spawnPicking=null;
+let routeEditing = null, spawnPicking=null, spawnSlot=0;
 let walkDrawing = false,
   walkPoints = [],
   walkRoom = null;
@@ -1949,9 +1963,12 @@ function draw(n, a) {
       obj.nativeRoute.forEach((q,i) => { g.beginPath(); g.arc(q.screenX,q.screenY,8,0,Math.PI*2); g.fill(); g.fillStyle="#102026"; g.font="bold 10px sans-serif"; g.textAlign="center"; g.fillText(String(i+1),q.screenX,q.screenY+3); g.fillStyle="#70d8ec"; }); g.restore();
     }
     if (!game && obj?.localBattle && obj.battleSpawn && a===r) {
-      const {x,y}=obj.battleSpawn;
+      [obj.battleSpawn,...(obj.allies||[]).map(o=>o.point)].forEach((spot,i)=>{
+      if(!spot)return;
+      const {x,y}=spot;
       g.save(); g.fillStyle="#ec684d";g.beginPath();g.arc(x,y,10,0,Math.PI*2);g.fill();
-      g.font="bold 16px sans-serif";g.fillText("Enemy",x+14,y+5);g.restore();
+      g.font="bold 16px sans-serif";g.fillText("Enemy "+(i+1),x+14,y+5);g.restore();
+      });
     }
     if (!game && obj?.kind === "NPC" && obj.route?.length && a === r) {
       g.save();
@@ -2233,7 +2250,7 @@ function fieldView(mid, right) {
     if (spawnPicking && obj?.id===spawnPicking) {
       if (blocked(r,x,y)) return tip("Choose a walkable location.");
       spawnPicking=null;
-      edit(()=>{obj.battleSpawn={x,y};});
+      edit(()=>{if(spawnSlot===0)obj.battleSpawn={x,y};else if(obj.allies?.[spawnSlot-1])obj.allies[spawnSlot-1].point={x,y};});
       return;
     }
     if (routeEditing && obj?.id === routeEditing) {
@@ -2517,12 +2534,24 @@ function fieldView(mid, right) {
               obj.localBattle ??= false;
               if(r.independent) field(right,"Fight on this walk mesh",obj,"localBattle");
               if (r.independent && obj.localBattle) {
-                btn(right,spawnPicking===obj.id?"Cancel spawn selection":"Pick enemy spawn",()=>{
-                  spawnPicking=spawnPicking===obj.id?null:obj.id;
+                const place=i=>btn(right,spawnPicking===obj.id && i===spawnSlot?"Cancel selection":"Place enemy "+(i+1),()=>{
+                  spawnPicking=spawnPicking===obj.id && i===spawnSlot?null:obj.id;
+                  spawnSlot=i;
                   routeEditing=null;
                   render();
                 });
-                hint(right,"One enemy. Click the walkable floor away from the player. The red marker is its starting position.");
+                place(0);
+                obj.allies??=[];
+                obj.allies.forEach((slot,i)=>{
+                  field(right,"Enemy "+(i+2),slot,"id",p.enemies.filter(e=>e.nativePack));
+                  place(i+1);
+                  btn(right,"Remove enemy "+(i+2),()=>edit(()=>{spawnPicking=null;obj.allies.splice(i,1);}));
+                });
+                if(obj.allies.length<2)btn(right,"Add opponent",()=>edit(()=>{
+                  obj.allies.push({id:obj.afterYesFight});
+                  spawnSlot=obj.allies.length;spawnPicking=obj.id;routeEditing=null;
+                }));
+                hint(right,"Click the floor to place each numbered spawn. Leave room between opponents and the player.");
               } else bounded(right,"Enemies",obj,"fightCount",1,3);
             }
             const here=r.independent && obj.localBattle && obj.afterYesFight!=="disc";
@@ -2993,8 +3022,15 @@ function enemyLibrary(left, mid, right) {
     if (action.op === "Attack" && enemy.nativePack) {
       action.nativeIndex ??= 0;
       bounded(box, "Native attack slot (0–3)", action, "nativeIndex", 0, 3);
+      if(enemy.packZip)btn(box,action.timeline?"Edit skeletal timeline":"Create skeletal timeline",()=>{
+        openTimeline(readPack(enemy.packZip).files,action,t=>edit(()=>{action.timeline=t;action.animateStrike=false;}));
+      });
+      if(action.timeline) {
+        hint(box,action.timeline.keys.length+" keys · "+action.timeline.frames+" frames · hit "+action.timeline.hit+" · applies to this slot");
+        btn(box,"Remove timeline",()=>edit(()=>delete action.timeline));
+      }
       action.animateStrike ??= false;
-      field(box,"Animate this strike",action,"animateStrike");
+      if(!action.timeline)field(box,"Animate this strike",action,"animateStrike");
       if(action.animateStrike){
         for(const [key,label,min,max,initial] of motionFields){
           action[key] ??= initial;

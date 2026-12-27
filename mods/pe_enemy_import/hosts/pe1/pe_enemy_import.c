@@ -464,26 +464,31 @@ static void pe_begin_fight(int f) {
     s.state = PE_LEAVE;   /* on the next free field frame, once the panel closes */
 }
 
-static int studio_fight(const char *name, int count, int local, int x, int z, void (*won)(unsigned), unsigned flags) {
-    if (!name || count<1 || count>3 || pe_ready_fight()<0 ||
+static int studio_fight(const char *name, int count, const PeStudioSpawn *team,
+                        void (*won)(unsigned), unsigned flags) {
+    if (count<1 || count>3 || pe_ready_fight()<0 ||
         (g_ScriptVariableBank[PE_VAR_BATTLE_FLAGS] & PE_SKIP_BATTLES)) return 0;
-    int choice=0;
-    if (*name) {
+    int choices[3]={0};
+    for (int j=0;j<(team?count:1);j++) {
+        const char *wanted=team ? team[j].name : name;
+        if (!wanted) return 0;
+        if (!*wanted && !team) continue;
         for (unsigned i=1;i<pe_enemy_choice_count();i++) {
-            if (strcmp(name,pe_enemy_choice_name(i))) continue;
-            if (choice) return 0;
-            choice=(int)i;
+            if (strcmp(wanted,pe_enemy_choice_name(i))) continue;
+            if (choices[j]) return 0;
+            choices[j]=(int)i;
         }
-        if (!choice) return 0;
+        if (!choices[j]) return 0;
     }
-    if (local && (!choice || count!=1 || !g_StudioField || !pe_field_ready() ||
-                  g_GameState.memcard_init_phase || (g_GameState.story_day_flags&3))) return 0;
-    if (choice && !pe_enemy_battle_arm(choice,count,1)) return 0;
-    if (!choice) pe_enemy_battle_disarm();
+    if (team) {
+        if (!g_StudioField || !pe_field_ready() || g_GameState.memcard_init_phase ||
+            (g_GameState.story_day_flags&3) || !pe_enemy_battle_local_prepare(team,choices,count)) return 0;
+    } else if (choices[0]) {
+        if (!pe_enemy_battle_arm(choices[0],count,1)) return 0;
+    } else pe_enemy_battle_disarm();
     studio_won=won;
     studio_flags=flags;
-    if (local) {
-        if (!pe_enemy_battle_local_prepare(x,z)) { pe_end_trip(); return 0; }
+    if (team) {
         local_encounter=1;
         s.live_enemies=s.saw_enemies=0;
         s.state=PE_WAIT_BATTLE;

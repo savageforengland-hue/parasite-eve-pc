@@ -1,0 +1,194 @@
+// Timeline values are corrections in local degrees or model units.
+// Preview and export share the same quantized samples.
+import {Euler,Matrix4,Vector3} from 'three';
+const view=b=>new DataView(b.buffer,b.byteOffset,b.byteLength);
+const tag=b=>String.fromCharCode(...b.subarray(0,4));
+const check=(ok,m)=>{if(!ok)throw Error(m)};
+export function rig(files,slot){
+  const info=JSON.parse(new TextDecoder().decode(files['enemy.json']));
+  const attack=info.attacks[slot], clip=files[info.anims[attack?.anim]];
+  const bytes=files['model.bin'],m=view(bytes);
+  check(clip && tag(clip)==='PEEA' && tag(bytes)==='PEEM','Choose an existing native attack slot.');
+  const a=view(clip),u=(v,p)=>v.getUint16(p,true),s=(v,p)=>v.getInt16(p,true);
+  const count=u(m,6),nv=u(m,8),nt=u(m,10),frames=u(a,8),stride=3*(count+1);
+  check(count>0 && count<=32 && nv<=4096 && nt<=5120 && frames>0 && u(a,6)===count &&
+    12+2*frames*stride<=clip.length && 20+8*(count+nv)+16*nt<=bytes.length,'Invalid native skeleton or clip.');
+  const bones=[],vertices=[],faces=[];
+  const vec=p=>new Vector3(s(m,p),s(m,p+2),s(m,p+4));
+  let p=20;
+  for(let i=0;i<count;i++,p+=8){
+    const parent=s(m,p),offset=vec(p+2);
+    check(i?parent>=0 && parent<i:parent===-1,'Invalid bone hierarchy.');
+    const rest=offset.clone();if(i)rest.add(bones[parent].rest);
+    bones.push({parent,offset,rest});
+  }
+  for(let i=0;i<nv;i++,p+=8){
+    const first=bytes[p+6],second=bytes[p+7];
+    check(first<count && (second===255 || second<count),'Invalid vertex weights.');
+    vertices.push({point:vec(p),first,second});
+  }
+  for(let i=0;i<nt;i++,p+=16){
+    const face=[u(m,p),u(m,p+2),u(m,p+4)];
+    check(face.every(x=>x<nv),'Invalid mesh face.');
+    faces.push(face);
+  }
+  const source=(frame,k)=>s(a,12+2*(frame*stride+k));
+  return {info,attack,bones,vertices,faces,source,stride,frames};
+}
+export function sample(r,t,f){
+  const result=new Int16Array(r.stride);
+  const at=f*(r.frames-1)/(t.frames-1),i=Math.floor(at),next=Math.min(i+1,r.frames-1);
+  for(let k=0;k<result.length;k++){
+    const start=r.source(i,k),diff=r.source(next,k)-start;
+    result[k]=Math.round(start+(at-i)*(k<3?diff:diff-4096*Math.round(diff/4096)));
+  }
+  for(let bone=-1;bone<r.bones.length;bone++){
+    let left={frame:0,xyz:[0,0,0]},right={frame:t.frames-1,xyz:[0,0,0]};
+    for(const key of t.keys){
+      if(key.bone!==bone)continue;
+      if(key.frame<=f && key.frame>=left.frame)left=key;
+      if(key.frame>=f && key.frame<=right.frame)right=key;
+    }
+    let mix=(f-left.frame)/(right.frame-left.frame||1);
+    if(t.smooth)mix=mix*mix*(3-2*mix);
+    for(let axis=0;axis<3;axis++){
+      const a=left.xyz[axis],v=a+(right.xyz[axis]-a)*mix,k=(bone+1)*3+axis;
+      result[k]=Math.max(-32768,Math.min(32767,result[k]+Math.round(v*(bone<0?1:4096/360))));
+    }
+  }
+  return result;
+}
+export function bakeTimelines(files,actions){
+  const used=new Set();
+  for(const action of actions){
+    if(action.op!=='Attack'||!action.timeline)continue;
+    const t=action.timeline,slot=action.nativeIndex,r=rig(files,slot);
+    check(!used.has(slot),'Use one timeline per native attack slot.');
+    used.add(slot);
+    check(Number.isInteger(t.frames)&&t.frames>=3&&t.frames<=600&&Number.isInteger(t.hit)&&t.hit>0&&t.hit<t.frames-1,
+      'Choose 3–600 frames and place impact between the first and last frames.');
+    check(Array.isArray(t.keys)&&t.keys.length<=2048,'Maximum 2048 keys per clip.');
+    const keys=new Set();
+    for(const k of t.keys){
+      const id=k.bone+':'+k.frame;
+      check(!keys.has(id)&&Number.isInteger(k.bone)&&k.bone>=-1&&k.bone<r.bones.length&&
+        Number.isInteger(k.frame)&&k.frame>=0&&k.frame<t.frames&&Array.isArray(k.xyz)&&k.xyz.length===3&&
+        k.xyz.every(x=>Number.isFinite(x)&&Math.abs(x)<=(k.bone<0?4000:720)),'Invalid or duplicate pose key.');
+      keys.add(id);
+    }
+    const data=new Uint8Array(12+2*r.stride*t.frames),v=view(data);
+    data.set([80,69,69,65,1,0]);v.setUint16(6,r.bones.length,true);v.setUint16(8,t.frames,true);
+    for(let i=0;i<t.frames;i++)sample(r,t,i).forEach((x,k)=>v.setInt16(12+2*(i*r.stride+k),x,true));
+    let name='studio'+slot;
+    while(Object.hasOwn(r.info.anims,name)||files['anims/'+name+'.bin'])name+='x';
+    check(Object.keys(r.info.anims).length<16 && name.length<24,'No free animation slot. This pack supports 16 clips.');
+    const path='anims/'+name+'.bin';
+    r.attack.hit=t.hit;r.attack.anim=name;r.info.anims[name]=path;
+    files[path]=data;
+    files['enemy.json']=new TextEncoder().encode(JSON.stringify(r.info));
+  }
+}
+function draw(canvas,r,frame,selected,yaw){
+  const ctx=canvas.getContext('2d'),world=[],origin=[],angles=new Euler();
+  const rad=2*Math.PI/4096;
+  r.bones.forEach(({parent,offset},i)=>{
+    const at=3+3*i,m=new Matrix4().makeRotationFromEuler(angles.set(frame[at]*rad,frame[at+1]*rad,frame[at+2]*rad,'XYZ'));
+    if(i)m.setPosition(offset).premultiply(world[parent]);
+    else m.setPosition(frame[0],frame[1],frame[2]);
+    world.push(m);origin.push(new Vector3().setFromMatrixPosition(m));
+  });
+  const scale=280/r.height,c=Math.cos(yaw),s=Math.sin(yaw);
+  const project=({x,y,z})=>[canvas.width/2+(c*x+s*z)*scale,320+y*scale,c*z-s*x];
+  const apply=(point,i)=>point.clone().sub(r.bones[i].rest).applyMatrix4(world[i]);
+  const points=r.vertices.map(({point,first,second})=>{
+    const v=apply(point,first);
+    return project(second===255?v:v.lerp(apply(point,second),.5));
+  });
+  ctx.fillStyle='#161917';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.beginPath();ctx.moveTo(0,320);ctx.lineTo(canvas.width,320);ctx.strokeStyle='#51483c';ctx.stroke();
+  const faces=r.faces.map(([i,j,k])=>[points[i],points[j],points[k],points[i][2]+points[j][2]+points[k][2]]);
+  faces.sort((a,b)=>a[3]-b[3]);
+  for(const [a,b,d] of faces){
+    const normal=new Vector3().fromArray(b).sub(new Vector3().fromArray(a)).cross(new Vector3().fromArray(d).sub(new Vector3().fromArray(a))).normalize();
+    ctx.fillStyle='hsl(155 10% '+(26+48*Math.abs(.75*normal.y-.55*normal.z))+'%)';
+    ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(d[0],d[1]);ctx.fill();
+  }
+  origin.forEach((v,i)=>{
+    const [x,y]=project(v),p=r.bones[i].parent;
+    if(p>=0){const [px,py]=project(origin[p]);ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(x,y);ctx.strokeStyle='#e5bf83';ctx.stroke();}
+    ctx.fillStyle=i===selected?'#ff6448':'#ffefd3';ctx.beginPath();ctx.arc(x,y,i===selected?6:2,0,Math.PI*2);ctx.fill();
+  });
+}
+export function openTimeline(files,action,commit){
+  const r=rig(files,action.nativeIndex),fps=r.info.fps||30;
+  r.height=Math.max(1,...r.vertices.map(v=>-v.point.y));
+  const frames=Math.min(600,Math.max(3,r.frames));
+  const t=structuredClone(action.timeline||{frames,hit:Math.min(frames-2,Math.max(1,r.attack.hit||Math.floor(frames/2))),smooth:true,keys:[]});
+  const dialog=document.createElement('dialog');
+  dialog.style.cssText='width:min(910px,94vw);max-height:92vh;background:#222421;border:1px solid #766554;border-radius:4px;padding:20px;color:#ede6da';
+  dialog.innerHTML='<h2>Attack timeline</h2><div style="display:grid;grid-template-columns:minmax(300px,1fr) 248px;gap:20px"><section><canvas width="600" height="355" style="width:100%"></canvas><div class="row"><button id="playMotion">Play</button><output></output></div><input aria-label="Frame" type="range" min="0" value="0" style="width:100%;accent-color:#df866c"><div id="keys" class="row" style="flex-wrap:wrap;max-height:84px;overflow:auto"></div></section><section><label>Track<select></select></label><div class="row" id="axes"></div><p>Offsets from the pack clip. Change a value to add a key.</p><button id="removeKey">Delete key</button><label>Clip length in frames<input type="number" min="3" max="600"></label><button id="impact">Set impact here</button><label><input type="checkbox"> Ease between keys</label><label>View angle<input type="range" min="-180" max="180" value="25"></label></section></div><p id="message" style="color:#ffa488"></p><div class="row"><button id="apply" class="primary">Save timeline</button><button id="cancel">Cancel</button></div>';
+  document.body.append(dialog);
+  const get=s=>dialog.querySelector(s),bar=get('[aria-label=Frame]'),length=get('input[type=number]'),smooth=get('input[type=checkbox]'),angle=get('section:last-child input[type=range]'),track=get('select');
+  get('h2').textContent=r.info.name+'   /   Attack '+action.nativeIndex;
+  track.add(new Option('Root travel · units','-1'));
+  r.bones.forEach(({parent},i)=>track.add(new Option('Bone '+i+(i?'   ·   parent '+parent:'   ·   root'),i)));
+  track.value=String(action.bone??0);if(track.selectedIndex<0)track.value='0';
+  let timer=null;
+  const stop=()=>{clearInterval(timer);timer=null;get('#playMotion').textContent='Play'};
+  const current=()=>t.keys.find(k=>k.bone===+track.value && k.frame===+bar.value);
+  const axes=['X','Y','Z'].map((label,i)=>{
+    const box=document.createElement('label'),input=document.createElement('input');
+    box.textContent=label;box.style.flex='1';box.style.minWidth='0';
+    input.type='number';input.style.width='100%';box.append(input);get('#axes').append(box);
+    input.onchange=()=>{
+      stop();
+      const max=+track.value<0?4000:720;
+      input.value=Math.max(-max,Math.min(max,+input.value||0));
+      const key=current()||{frame:+bar.value,bone:+track.value,xyz:axes.map(x=>+x.value)};
+      if(!current())t.keys.push(key);
+      key.xyz[i]=+input.value;refresh();
+    };
+    return input;
+  });
+  length.value=t.frames;smooth.checked=t.smooth;
+  function refresh(){
+    bar.max=t.frames-1;
+    const f=+bar.value,b=+track.value,pose=sample(r,t,f);
+    const base=sample(r,{...t,keys:[]},f);
+    axes.forEach((a,j)=>{
+      const idx=(b+1)*3+j;
+      a.value=current()?.xyz[j]??Math.round((pose[idx]-base[idx])*(b<0?1:360/4096));
+    });
+    get('output').textContent='Frame '+f+' / '+(t.frames-1)+'   ·   Hit '+t.hit+'   ·   '+fps+' fps';
+    get('#removeKey').disabled=!current();
+    get('#keys').replaceChildren();
+    for(const key of t.keys.filter(k=>k.bone===b).sort((a,b)=>a.frame-b.frame)){
+      const button=document.createElement('button');button.textContent='◆ '+key.frame;
+      if(key.frame===f)button.className='active';
+      button.onclick=()=>{stop();bar.value=key.frame;refresh()};get('#keys').append(button);
+    }
+    get('#message').textContent=t.keys.length+' keys across '+new Set(t.keys.map(k=>k.bone)).size+' tracks. Bone rotations use degrees. Impact applies to this slot.';
+    draw(get('canvas'),r,pose,b,+angle.value*Math.PI/180);
+  }
+  bar.oninput=track.onchange=angle.oninput=()=>{stop();refresh()};
+  smooth.onchange=()=>{t.smooth=smooth.checked;refresh()};
+  get('#removeKey').onclick=()=>{t.keys=t.keys.filter(k=>k!==current());refresh()};
+  get('#impact').onclick=()=>{stop();t.hit=Math.max(1,Math.min(t.frames-2,+bar.value));refresh()};
+  length.onchange=()=>{
+    stop();
+    t.frames=Math.min(600,Math.max(3,...t.keys.map(k=>k.frame+1),Math.round(+length.value||3)));
+    length.value=t.frames;t.hit=Math.min(t.hit,t.frames-2);refresh();
+  };
+  get('#playMotion').onclick=()=>{
+    if(timer)return stop();
+    get('#playMotion').textContent='Pause';
+    timer=setInterval(()=>{bar.value=(+bar.value+1)%t.frames;refresh()},1000/fps);
+  };
+  get('#apply').onclick=()=>{
+    try{bakeTimelines({...files},[{...action,timeline:t}]);commit(t);dialog.close()}
+    catch(e){stop();get('#message').textContent=e.message}
+  };
+  get('#cancel').onclick=()=>dialog.close();
+  dialog.onclose=()=>{stop();dialog.remove()};
+  dialog.showModal();refresh();
+}
