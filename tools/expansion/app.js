@@ -1,3 +1,4 @@
+import {roomViews} from "./views.mjs";
 import {openTimeline,bakeTimelines} from "./timeline.mjs";
 import { bakeActor } from "./actor.mjs";
 import { swap } from "./swap.mjs";
@@ -2371,6 +2372,12 @@ function fieldView(mid, right) {
     );
     if(r.independent){
       h(right,"Cinematic views");
+      btn(right,"Render four views from GLB",()=>pick(".glb",async file=>{
+        const views=await roomViews(await file.arrayBuffer(),+r.lens,+r.depth);
+        if(!confirm("Replace all four backgrounds? The floor and object positions will stay in place."))return;
+        edit(()=>{r.bg=views[0];r.angles={1:views[1],2:views[2],3:views[3]}});
+      }));
+      hint(right,"Use a Y-up set in native units with its floor at Y = 0. Re-render after changing the lens or distance.");
       hint(right,"Import artwork for each direction at the same distance and 45° tilt. Use /cut 0 to return to the main view.");
       for(let i=1;i<=3;i++){
         const src=r.angles?.[i];

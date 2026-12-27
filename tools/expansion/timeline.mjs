@@ -40,18 +40,22 @@ export function motionLayer(target,donor){
   const size=r=>Math.max(1,...r.bones.map(b=>b.rest.length()));
   const rows=Array.from({length:frames},(_,f)=>Array.from(sample(donor,{frames,keys:[]},f)));
   return {name:donor.info.name,rows,weight:65,fade:15,travel:false,scale:size(target)/size(donor),
+    align:true,axes:donor.bones.map(b=>b.offset?.toArray()||[0,0,0]),
+    twist:target.bones.map(()=>0),
     parents:donor.bones.map(b=>b.parent),
     map:target.bones.map((b,i)=>donor.bones[i]?.parent===b.parent?i:-1)};
 }
 function validateLayer(r,l){
   const n=l.parents?.length;
+  if(l.align)check(Array.isArray(l.axes)&&l.axes.length===n&&l.axes.every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))&&
+    Array.isArray(l.twist)&&l.twist.length===r.bones.length&&l.twist.every(v=>Number.isFinite(v)&&Math.abs(v)<=180),'Invalid joint alignment.');
   check(Array.isArray(l.parents)&&n>0&&n<=32&&Array.isArray(l.map)&&l.map.length===r.bones.length&&
     l.map.every(i=>Number.isInteger(i)&&i>=-1&&i<n)&&Array.isArray(l.rows)&&l.rows.length>=2&&l.rows.length<=600&&
     l.rows.every(row=>Array.isArray(row)&&row.length===3*n+3&&row.every(x=>Number.isInteger(x)&&Math.abs(x)<=32768))&&
     Number.isFinite(l.scale)&&l.scale>0&&Number.isFinite(l.weight)&&l.weight>=0&&l.weight<=100&&
     Number.isFinite(l.fade)&&l.fade>=0&&l.fade<=50,'Invalid motion layer. Import the source again.');
 }
-function mixLayer(out,l,u){
+function mixLayer(out,l,u,r){
   const edge=l.fade?Math.min(1,Math.min(u,1-u)*100/l.fade):1;
   const w=l.weight/100*edge*edge*(3-2*edge);
   if(!w)return;
@@ -62,6 +66,14 @@ function mixLayer(out,l,u){
     if(src<0)return;
     const k=3+3*dst,j=3+3*src;
     const donor=q(a,j).slerp(q(b,j),pos-i);
+    if(l.align && dst && src && r.bones[dst].offset){
+      const a=new Vector3().fromArray(l.axes[src]).normalize(),b=r.bones[dst].offset.clone().normalize();
+      if(a.lengthSq() && b.lengthSq()){
+        const basis=new Quaternion().setFromUnitVectors(a,b);
+        basis.premultiply(new Quaternion().setFromAxisAngle(b,l.twist[dst]*Math.PI/180));
+        donor.premultiply(basis).multiply(basis.clone().invert());
+      }
+    }
     e.setFromQuaternion(q(out,k).slerp(donor,w),'XYZ');
     [e.x,e.y,e.z].forEach((v,d)=>out[k+d]=Math.round(v/unit));
   });
@@ -77,7 +89,7 @@ export function sample(r,t,f){
     const start=r.source(i,k),diff=r.source(next,k)-start;
     result[k]=Math.round(start+(at-i)*(k<3?diff:diff-4096*Math.round(diff/4096)));
   }
-  if(t.layer)mixLayer(result,t.layer,f/(t.frames-1));
+  if(t.layer)mixLayer(result,t.layer,f/(t.frames-1),r);
   for(let bone=-1;bone<r.bones.length;bone++){
     let left={frame:0,xyz:[0,0,0]},right={frame:t.frames-1,xyz:[0,0,0]};
     for(const key of t.keys){
@@ -91,6 +103,17 @@ export function sample(r,t,f){
       const a=left.xyz[axis],v=a+(right.xyz[axis]-a)*mix,k=(bone+1)*3+axis;
       result[k]=Math.max(-32768,Math.min(32767,result[k]+Math.round(v*(bone<0?1:4096/360))));
     }
+  }
+  if(t.ground){
+    const world=poseMatrices(r,result),point=new Vector3();
+    let floor=-Infinity;
+    const y=(v,i)=>point.copy(v).sub(r.bones[i].rest).applyMatrix4(world[i]).y;
+    for(const {point:v,first,second} of r.vertices){
+      const h=y(v,first);
+      floor=Math.max(floor,second===255?h:(h+y(v,second))/2);
+    }
+    check(Number.isFinite(floor),'Grounding requires a mesh.');
+    result[1]=Math.max(-32768,Math.min(32767,result[1]-Math.round(floor)));
   }
   return result;
 }
@@ -125,15 +148,20 @@ export function bakeTimelines(files,actions){
     files['enemy.json']=new TextEncoder().encode(JSON.stringify(r.info));
   }
 }
-function draw(canvas,r,frame,selected,yaw){
-  const ctx=canvas.getContext('2d'),world=[],origin=[],angles=new Euler();
+function poseMatrices(r,frame){
+  const world=[],angles=new Euler();
   const rad=2*Math.PI/4096;
   r.bones.forEach(({parent,offset},i)=>{
     const at=3+3*i,m=new Matrix4().makeRotationFromEuler(angles.set(frame[at]*rad,frame[at+1]*rad,frame[at+2]*rad,'XYZ'));
     if(i)m.setPosition(offset).premultiply(world[parent]);
     else m.setPosition(frame[0],frame[1],frame[2]);
-    world.push(m);origin.push(new Vector3().setFromMatrixPosition(m));
+    world.push(m);
   });
+  return world;
+}
+function draw(canvas,r,frame,selected,yaw){
+  const ctx=canvas.getContext('2d'),world=poseMatrices(r,frame);
+  const origin=world.map(m=>new Vector3().setFromMatrixPosition(m));
   const scale=280/r.height,c=Math.cos(yaw),s=Math.sin(yaw);
   const project=({x,y,z})=>[canvas.width/2+(c*x+s*z)*scale,320+y*scale,c*z-s*x];
   const apply=(point,i)=>point.clone().sub(r.bones[i].rest).applyMatrix4(world[i]);
@@ -163,7 +191,7 @@ export function openTimeline(files,action,commit,donors=[]){
   const t=structuredClone(action.timeline||{frames,hit:Math.min(frames-2,Math.max(1,r.attack.hit||Math.floor(frames/2))),smooth:true,keys:[]});
   const dialog=document.createElement('dialog');
   dialog.style.cssText='width:min(910px,94vw);max-height:92vh;background:#222421;border:1px solid #766554;border-radius:4px;padding:20px;color:#ede6da';
-  dialog.innerHTML='<h2>Attack timeline</h2><div style="display:grid;grid-template-columns:minmax(300px,1fr) 248px;gap:20px"><section><canvas width="600" height="355" style="width:100%"></canvas><div class="row"><button id="playMotion">Play</button><output></output></div><input aria-label="Frame" type="range" min="0" value="0" style="width:100%;accent-color:#df866c"><div id="keys" class="row" style="flex-wrap:wrap;max-height:84px;overflow:auto"></div></section><section><label>Track<select></select></label><div class="row" id="axes"></div><p>Offsets from the pack clip. Change a value to add a key.</p><button id="removeKey">Delete key</button><label>Clip length in frames<input type="number" min="3" max="600"></label><button id="impact">Set impact here</button><label><input type="checkbox"> Ease between keys</label><label>View angle<input type="range" min="-180" max="180" value="25"></label></section></div><p id="message" style="color:#ffa488"></p><div class="row"><button id="apply" class="primary">Save timeline</button><button id="cancel">Cancel</button></div>';
+  dialog.innerHTML='<h2>Attack timeline</h2><div style="display:grid;grid-template-columns:minmax(300px,1fr) 248px;gap:20px"><section><canvas width="600" height="355" style="width:100%"></canvas><div class="row"><button id="playMotion">Play</button><output></output></div><input aria-label="Frame" type="range" min="0" value="0" style="width:100%;accent-color:#df866c"><div id="keys" class="row" style="flex-wrap:wrap;max-height:84px;overflow:auto"></div></section><section><label>Track<select></select></label><div class="row" id="axes"></div><p>Offsets from the pack clip. Change a value to add a key.</p><button id="removeKey">Delete key</button><label>Clip length in frames<input type="number" min="3" max="600"></label><button id="impact">Set impact here</button><label><input type="checkbox"> Ease between keys</label><label><input id="ground" type="checkbox"> Keep lowest contact on floor</label><label>View angle<input type="range" min="-180" max="180" value="25"></label></section></div><p id="message" style="color:#ffa488"></p><div class="row"><button id="apply" class="primary">Save timeline</button><button id="cancel">Cancel</button></div>';
   document.body.append(dialog);
   const get=s=>dialog.querySelector(s),bar=get('[aria-label=Frame]'),length=get('input[type=number]'),smooth=get('input[type=checkbox]'),angle=get('section:last-child input[type=range]'),track=get('select');
   get('h2').textContent=r.info.name+'   /   Attack '+action.nativeIndex;
@@ -208,6 +236,8 @@ export function openTimeline(files,action,commit,donors=[]){
     draw(get('canvas'),r,pose,b,+angle.value*Math.PI/180);
   }
   bar.oninput=track.onchange=angle.oninput=()=>{stop();refresh()};
+  get('#ground').checked=!!t.ground;
+  get('#ground').onchange=()=>{t.ground=get('#ground').checked;refresh()};
   smooth.onchange=()=>{t.smooth=smooth.checked;refresh()};
   get('#removeKey').onclick=()=>{t.keys=t.keys.filter(k=>k!==current());refresh()};
   get('#impact').onclick=()=>{stop();t.hit=Math.max(1,Math.min(t.frames-2,+bar.value));refresh()};
@@ -238,6 +268,11 @@ export function openTimeline(files,action,commit,donors=[]){
     validateLayer(r,l);
     controls.innerHTML='<p></p><label>Blend %<input type="range" min="0" max="100"></label><label>Fade at each end %<input type="range" min="0" max="50"></label><label><input type="checkbox"> Add scaled root displacement</label><details><summary>Map target bones to source</summary></details><button>Remove motion</button>';
     const [weight,fade,travel]=controls.querySelectorAll('input');
+    if(l.axes){
+      const label=document.createElement('label'),box=document.createElement('input');
+      box.type='checkbox';box.checked=l.align;box.onchange=()=>{l.align=box.checked;refresh()};
+      label.append(box,' Align joint directions');controls.prepend(label);
+    }
     weight.value=l.weight;fade.value=l.fade;travel.checked=l.travel;
     const update=()=>{
       l.weight=+weight.value;l.fade=+fade.value;l.travel=travel.checked;
@@ -251,7 +286,14 @@ export function openTimeline(files,action,commit,donors=[]){
       s.add(new Option('Keep original',-1));
       l.parents.forEach((parent,j)=>s.add(new Option('Source '+j+' · parent '+parent,j)));
       s.value=v;s.onchange=()=>{l.map[i]=+s.value;refresh()};
-      label.append(s);controls.querySelector('details').append(label);
+      label.append(s);
+      if(l.twist && i){
+        const roll=document.createElement('input');
+        roll.type='number';roll.min=-180;roll.max=180;roll.value=l.twist[i];
+        roll.onchange=()=>{roll.value=l.twist[i]=Math.min(180,Math.max(-180,+roll.value||0));refresh()};
+        label.append(' Twist °',roll);
+      }
+      controls.querySelector('details').append(label);
     });
     controls.querySelector('button').onclick=()=>{delete t.layer;layerUI();refresh()};
     update();

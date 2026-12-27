@@ -1,4 +1,4 @@
-# Expansion Studio 0.16.0 • Offline desktop preview
+# Expansion Studio 0.17.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -105,20 +105,20 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Subway Six · Expansion Studio 0.16.0
+# Exchange Station · Expansion Studio 0.17.0
 
 ## Play the example
 
 1. Extract the x64 application and run ExpansionStudio.exe on Windows or ExpansionStudio on Linux. Choose your North American Disc 1 image.
-2. Open Subway-Six.json. The project already contains the guard pack. Choose **Game content → Install into bundled game** and start the bundled game.
+2. Open Exchange.json. The project already contains the guard pack. Choose **Game content → Install into bundled game** and start the bundled game.
 3. Under **F1 → Manage mods**, enable All mods, PE Enhancements, RE rooms and Enemy import. Restart the game. Leave random battles enabled. Use a separate test save.
 4. At the right side of Carnegie Hall exterior M002, interact with the sparkle. Talk to Walker in the subway. Choose Yes and defeat the six opponents. The far door consumes the pass and leads to M003.
 
-For manual installation, extract Subway-Six-Content.zip inside an empty Game/Studio-Content folder and use Game/Start-Live.cmd on Windows or Game/Start-Live.sh on Linux. Keep the actors, fields and foes folders alongside the TSV files. Back up other content first.
+For manual installation, extract Exchange-Content.zip inside an empty Game/Studio-Content folder and use Game/Start-Live.cmd on Windows or Game/Start-Live.sh on Linux. Keep the actors, fields and foes folders alongside the TSV files. Back up other content first.
 
 ## Stage the fight
 
-Select Walker in Field. Under **Battle after Yes**, select Platform Guard and enable **Fight on this walk mesh**. Choose **Add opponent** to place up to six enemies. Use each numbered placement button and click a separate walkable spot away from Start. The sample uses three Platform Guards and three Rail Scouts. Both use the same mesh. Guards have 7 HP and attack power 5. Scouts have 4 HP, attack power 2 and a different wind-up.
+Select Walker in Field. Under **Battle after Yes**, select Platform Guard and enable **Fight on this walk mesh**. Choose **Add opponent** to place up to six enemies. Use each numbered placement button and click a separate walkable spot away from Start. The sample uses three Platform Guards and three Rail Crawlers. The guard uses 19 bones. The six-legged crawler uses 13. Guards have 7 HP and attack power 5. Crawlers have 4 HP, attack power 2 and a different wind-up.
 
 ## Animate a strike
 
@@ -132,22 +132,24 @@ For your own enemy, use **Attach native pack ZIP**. Include enemy.json, model.bi
 
 Open **Blend and retarget motion** beneath the preview. Choose an original attack from an attached enemy pack and select **Load motion**. This stores a snapshot of the source clip in the project. Reload it to pick up source changes.
 
-Set **Blend** to 100% for full source rotation or 0% to keep the original. **Fade at each end** controls how much of the clip eases in and out. **Map target bones to source** lets you select a donor for each target bone. Choose **Keep original** to mask off a joint. Check the mappings before saving. Automatic matches use bone index and parent index. The tool expects compatible local axes and rest poses. It does not correct foot sliding or solve limb contacts.
+Set **Blend** to 100% for full source rotation or 0% to keep the original. **Fade at each end** controls how much of the clip eases in and out. **Map target bones to source** lets you select a donor for each target bone. Choose **Keep original** to mask off a joint. Check the mappings before saving. Automatic matches use bone index and parent index. New layers align incoming joint directions automatically. Open the bone map and use **Twist °** to compensate for roll. Root orientation and anatomically different chains still need manual adjustment.
+
+**Keep lowest contact on floor** adjusts the body height after blending and pose edits. It uses the lowest point of the skinned mesh at each frame. Turn it off for airborne attacks. It does not lock each foot horizontally or bend individual knees.
 
 The optional travel control adds donor displacement relative to frame zero, scaled by skeleton size. Target pose keys apply after the blend. Save the timeline and project, then install Game content again.
 
 ## Direct the camera
 
-In either answer box, put each shot on a separate line. Each /camera line sets zoom percent, horizontal and vertical shifts in native pixels, and duration in frames. A /curve line adds a control point before the destination. The example bends toward 180% zoom at (70, −50) and arrives at 150% zoom at (−30, 0).
+In either answer box, put each shot on a separate line. Each /camera line sets zoom percent, horizontal and vertical shifts in native pixels, and duration in frames. A /curve line adds a control point before the destination. The command below bends toward 180% zoom at (70, −50) and arrives at 150% zoom at (−30, 0).
 
     /curve 180 70 -50 150 -30 0 24
     /turn 2048
     Defeat the guards for a pass.
     /camera 100 0 0 20
 
-The first move takes 0.8 seconds at 30 frames per second. Use 100–200 percent zoom and 1–600 frames. Shifts must keep the entire frame covered. A shot holds during dialogue and resets before combat. Chain moves for longer paths. Each move eases to a stop.
+The illustrated move takes 0.8 seconds at 30 frames per second. Use 100–200 percent zoom and 1–600 frames. Shifts must keep the entire frame covered. A shot holds during dialogue and resets before combat. Chain moves for longer paths. Each move eases to a stop.
 
-Under **Room settings → Cinematic views**, import matching backgrounds for 90°, 180° and 270° around the floor origin at the original 45° tilt and camera distance. Use /cut 1, /cut 2 or /cut 3 on its own line to switch the backdrop and actor view. Use /cut 0 for the main view. Each cut resets the zoom and pan. The example uses one subway image. New angles need their own artwork. Camera moves within each shot pan and zoom a flat image.
+Under **Room settings → Cinematic views**, import matching backgrounds for 90°, 180° and 270° around the floor origin at the original 45° tilt and camera distance. Use /cut 1, /cut 2 or /cut 3 on its own line to switch the backdrop and actor view. Use /cut 0 for the main view. Each cut resets the zoom and pan. The example uses four views of Exchange.glb. To render them yourself, click **Render four views from GLB**, choose the file and confirm the replacement. Import a self-contained Y-up GLB under 64 MB with a floor at zero, in native units. Keep the origin at the center of the action. Re-render after changing the camera distance or lens. Only the rendered stills are stored in the project. Keep the GLB for editing. The walk mesh stays unchanged, so check the floor against your artwork. Camera moves within each shot pan and zoom a flat image.
 
 ## Check the Windows build
 
