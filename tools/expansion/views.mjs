@@ -2,7 +2,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 // Match the port's four fixed 45-degree views. glTF space is X, -Y, -Z.
-export async function roomViews(bytes,lens,depth){
+async function loadScene(bytes){
   if(bytes.byteLength>64*1024*1024||new DataView(bytes).getUint32(0,true)!==0x46546c67)
     throw Error('Choose a self-contained GLB under 64 MB.');
   const manager=new T.LoadingManager();
@@ -11,6 +11,22 @@ export async function roomViews(bytes,lens,depth){
     return url;
   });
   const {scene}=await new GLTFLoader(manager).parseAsync(bytes,'');
+  return scene;
+}
+export async function terrain(bytes,points,x,z,yaw){
+  const scene=await loadScene(bytes);
+  scene.updateMatrixWorld(true);
+  const ray=new T.Raycaster(),down=new T.Vector3(0,-1,0),a=yaw*Math.PI/180;
+  return points.map(p=>{
+    const origin=new T.Vector3(x+p.x*Math.cos(a)+p.z*Math.sin(a),1001,-z+p.x*Math.sin(a)-p.z*Math.cos(a));
+    ray.set(origin,down);
+    const hit=ray.intersectObject(scene,true).find(h=>Math.abs(h.point.y)<=1000);
+    if(!hit)throw Error('A foot missed the surface. Check position and facing.');
+    return Math.round(hit.point.y);
+  });
+}
+export async function roomViews(bytes,lens,depth){
+  const scene=await loadScene(bytes);
   const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
   try{
     renderer.setSize(960,672);

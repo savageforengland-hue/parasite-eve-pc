@@ -1,3 +1,5 @@
+import {legs,autoMap,plant,contact} from './legs.mjs';
+import {terrain} from './views.mjs';
 // Timeline values are corrections in local degrees or model units.
 // Preview and export share the same quantized samples.
 import {Quaternion,Euler,Matrix4,Vector3} from 'three';
@@ -43,7 +45,7 @@ export function motionLayer(target,donor){
     align:true,axes:donor.bones.map(b=>b.offset?.toArray()||[0,0,0]),
     twist:target.bones.map(()=>0),
     parents:donor.bones.map(b=>b.parent),
-    map:target.bones.map((b,i)=>donor.bones[i]?.parent===b.parent?i:-1)};
+    map:autoMap(target,donor)};
 }
 function validateLayer(r,l){
   const n=l.parents?.length;
@@ -115,6 +117,15 @@ export function sample(r,t,f){
     check(Number.isFinite(floor),'Grounding requires a mesh.');
     result[1]=Math.max(-32768,Math.min(32767,result[1]-Math.round(floor)));
   }
+  if(t.locks?.length){
+    if(!Array.isArray(t.locks)||t.locks.length>32||new Set(t.locks.map(l=>l.hip)).size!==t.locks.length||
+       t.locks.some(l=>l.end>=t.frames))throw Error('Check the foot lock intervals.');
+    const refs=new Map();
+    plant(r,result,t.locks,f,poseMatrices,i=>{
+      if(!refs.has(i))refs.set(i,poseMatrices(r,sample(r,{...t,locks:null},i)));
+      return refs.get(i);
+    });
+  }
   return result;
 }
 export function bakeTimelines(files,actions){
@@ -148,7 +159,7 @@ export function bakeTimelines(files,actions){
     files['enemy.json']=new TextEncoder().encode(JSON.stringify(r.info));
   }
 }
-function poseMatrices(r,frame){
+export function poseMatrices(r,frame){
   const world=[],angles=new Euler();
   const rad=2*Math.PI/4096;
   r.bones.forEach(({parent,offset},i)=>{
@@ -244,6 +255,10 @@ export function openTimeline(files,action,commit,donors=[]){
   length.onchange=()=>{
     stop();
     t.frames=Math.min(600,Math.max(3,...t.keys.map(k=>k.frame+1),Math.round(+length.value||3)));
+    for(const lock of t.locks||[]){
+      lock.end=Math.min(lock.end,t.frames-1);lock.start=Math.min(lock.start,lock.end);
+    }
+    footUI();
     length.value=t.frames;t.hit=Math.min(t.hit,t.frames-2);refresh();
   };
   get('#playMotion').onclick=()=>{
@@ -257,6 +272,56 @@ export function openTimeline(files,action,commit,donors=[]){
   };
   get('#cancel').onclick=()=>dialog.close();
   dialog.onclose=()=>{stop();dialog.remove()};
+  const feet=document.createElement('details');
+  dialog.querySelector('section').append(feet);
+  feet.innerHTML='<summary>Foot locks and terrain</summary><p>Each foot holds its first contact through the selected frames. Positive height raises the foot. Use short intervals for stepping attacks.</p><button>Plant all feet</button><div></div><details><summary>Sample GLB at a fixed stance</summary><p>Enter the actor floor position in native units and facing in degrees. Heights are baked into the clip.</p><label>X<input type="number" value="0"></label><label>Z<input type="number" value="0"></label><label>Yaw °<input type="number" value="0"></label><input type="file" accept=".glb"></details><output></output>';
+  const found=legs(r),list=feet.querySelector('div'),status=feet.querySelector('output');
+  const lockFor=l=>t.locks?.find(a=>a.hip===l.hip);
+  const make=l=>({hip:l.hip,start:0,end:t.frames-1,height:0});
+  function footUI(){
+    list.replaceChildren();
+    status.textContent=found.length+' legs detected';
+    for(const l of found){
+      const row=document.createElement('div'),box=document.createElement('input');
+      box.type='checkbox';box.checked=!!lockFor(l);
+      const label=document.createElement('label');
+      label.append(box,' Lock leg '+l.hip+' · knee '+l.knee);
+      row.append(label);list.append(row);
+      box.onchange=()=>{
+        t.locks=(t.locks||[]).filter(a=>a.hip!==l.hip);
+        if(box.checked)t.locks.push(make(l));
+        footUI();refresh();
+      };
+      const lock=lockFor(l);if(!lock)continue;
+      const group=document.createElement('div');group.className='row';row.append(group);
+      for(const key of ['start','end','height']){
+        const text=document.createElement('label'),input=document.createElement('input');
+        input.type='number';input.value=lock[key];input.style.width='100%';text.style.minWidth='0';
+        text.append(key,input);group.append(text);
+        input.onchange=()=>{
+          const v=Math.round(+input.value||0);
+          lock[key]=key==='height'?Math.min(1000,Math.max(-1000,v)):
+            Math.max(key==='end'?lock.start:0,Math.min(key==='start'?lock.end:t.frames-1,v));
+          input.value=lock[key];refresh();
+        };
+      }
+    }
+  }
+  feet.querySelector('button').onclick=()=>{stop();t.locks=found.map(l=>lockFor(l)||make(l));footUI();refresh()};
+  feet.querySelector('input[type=file]').onchange=async ev=>{
+    const file=ev.target.files[0];if(!file)return;
+    try{
+      stop();
+      const [x,z,yaw]=Array.from(feet.querySelectorAll('details input[type=number]'),el=>+el.value);
+      const next=found.map(l=>({...lockFor(l)||make(l)}));
+      const points=found.map((l,i)=>contact(l,r,poseMatrices(r,sample(r,{...t,locks:null},next[i].start))));
+      const heights=await terrain(await file.arrayBuffer(),points,x,z,yaw);
+      next.forEach((l,i)=>l.height=heights[i]);t.locks=next;
+      footUI();refresh();status.textContent='Sampled '+next.length+' heights. Save the timeline to keep them.';
+    }catch(e){status.textContent=e.message}
+    ev.target.value='';
+  };
+  footUI();
   const panel=document.createElement('details');
   dialog.querySelector('section').append(panel);
   panel.innerHTML='<summary>Blend and retarget motion</summary><label>Source attack<select></select></label><button>Load motion</button><div></div>';

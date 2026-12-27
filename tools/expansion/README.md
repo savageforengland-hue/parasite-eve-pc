@@ -1,4 +1,4 @@
-# Expansion Studio 0.17.0 • Offline desktop preview
+# Expansion Studio 0.18.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -105,16 +105,16 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Exchange Station · Expansion Studio 0.17.0
+# Exchange Station · Expansion Studio 0.18.0
 
 ## Play the example
 
 1. Extract the x64 application and run ExpansionStudio.exe on Windows or ExpansionStudio on Linux. Choose your North American Disc 1 image.
-2. Open Exchange.json. The project already contains the guard pack. Choose **Game content → Install into bundled game** and start the bundled game.
+2. Open Exchange-IK.json. The project already contains the guard and crawler packs. Choose **Game content → Install into bundled game** and start the bundled game.
 3. Under **F1 → Manage mods**, enable All mods, PE Enhancements, RE rooms and Enemy import. Restart the game. Leave random battles enabled. Use a separate test save.
 4. At the right side of Carnegie Hall exterior M002, interact with the sparkle. Talk to Walker in the subway. Choose Yes and defeat the six opponents. The far door consumes the pass and leads to M003.
 
-For manual installation, extract Exchange-Content.zip inside an empty Game/Studio-Content folder and use Game/Start-Live.cmd on Windows or Game/Start-Live.sh on Linux. Keep the actors, fields and foes folders alongside the TSV files. Back up other content first.
+For manual installation, extract Exchange-IK-Content.zip inside an empty Game/Studio-Content folder and use Game/Start-Live.cmd on Windows or Game/Start-Live.sh on Linux. Keep the actors, fields and foes folders alongside the TSV files. Back up other content first.
 
 ## Stage the fight
 
@@ -132,9 +132,18 @@ For your own enemy, use **Attach native pack ZIP**. Include enemy.json, model.bi
 
 Open **Blend and retarget motion** beneath the preview. Choose an original attack from an attached enemy pack and select **Load motion**. This stores a snapshot of the source clip in the project. Reload it to pick up source changes.
 
-Set **Blend** to 100% for full source rotation or 0% to keep the original. **Fade at each end** controls how much of the clip eases in and out. **Map target bones to source** lets you select a donor for each target bone. Choose **Keep original** to mask off a joint. Check the mappings before saving. Automatic matches use bone index and parent index. New layers align incoming joint directions automatically. Open the bone map and use **Twist °** to compensate for roll. Root orientation and anatomically different chains still need manual adjustment.
+Set **Blend** to 100% for full source rotation or 0% to keep the original. **Fade at each end** controls how much of the clip eases in and out. **Map target bones to source** lets you select a donor for each target bone. Choose **Keep original** to mask off a joint. Check the mappings before saving. For rigs with detectable feet, Studio matches leg chains by side and direction from the body. Multiple target legs can use one donor leg. Unmatched leg segments retain their own motion. For rigs without detectable feet, Studio falls back to matching bone and parent indices. New layers align incoming joint directions automatically. Open the bone map and use **Twist °** to compensate for roll. Check root orientation and unusual chains manually. Existing saved motion layers retain their mappings until you load a source again.
 
-**Keep lowest contact on floor** adjusts the body height after blending and pose edits. It uses the lowest point of the skinned mesh at each frame. Turn it off for airborne attacks. It does not lock each foot horizontally or bend individual knees.
+**Keep lowest contact on floor** adjusts the body height after blending and pose edits. It uses the lowest point of the skinned mesh at each frame. Turn it off for airborne attacks. This option works independently of foot locks.
+
+## Plant feet and bend knees
+
+1. Open **Enemies → Edit skeletal timeline → Foot locks and terrain**. Choose **Plant all feet** or tick individual legs. The supplied project already locks both guard feet and all six crawler feet.
+2. Set **start** and **end** for each plant, counting from frame zero. Each leg supports one continuous interval per attack. During the interval the foot holds the first contact in model space. The hip and knee rotate, and the body can lower to reach the ground. Disable locks for jumping or sliding moves.
+3. For a step, enter a positive **height** on the uphill side. Try 12 on one leg. For a modeled floor, open **Sample GLB at a fixed stance**, enter X, Z and yaw, then choose the room GLB. Studio casts a downward ray at each foot and stores the top surface height. Check for roofs, props or other surfaces above the floor. Use a floor-only GLB if necessary.
+4. Scrub across both ends of every plant. Shorten a lock or reduce the height if a foot stretches beyond reach. Save the timeline, save the project and reinstall Game content.
+
+The solver expects separate two-segment legs with sole vertices near the lowest part of the rest mesh. Locks operate within an attack. They do not cancel movement of the entire actor. Sampled heights stay with that attack across all uses. They do not change room collision or follow terrain during gameplay. Use level heights for attacks reused at different positions.
 
 The optional travel control adds donor displacement relative to frame zero, scaled by skeleton size. Target pose keys apply after the blend. Save the timeline and project, then install Game content again.
 
