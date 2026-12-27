@@ -548,7 +548,7 @@ function storyPrefix(object) {
   }).join("");
   return "@"+(id||1).toString(16).padStart(8,"0")+":"+code+"|";
 }
-function nativeChoice(npc) {
+function nativeChoice(npc,room) {
   if (!npc.choiceEnabled) return [];
   if (typeof npc.prompt!=="string" || !/^[\x20-\x7e]{1,26}$/.test(npc.prompt))
     throw Error(npc.name+" needs a short choice question (1–26 plain English characters).");
@@ -557,9 +557,15 @@ function nativeChoice(npc) {
     if (!lines.length || lines.join("|").length>1024 || lines.some(line=>{
       if (!/^[\x20-\x7e]{1,256}$/.test(line) || line.includes("|")) return true;
       if (!line.startsWith("/")) return false;
+      const shot=line.match(/^\/camera (\d{3}) (-?\d{1,3}) (-?\d{1,3}) (\d{1,3})$/);
+      if (shot) {
+        const [,zoom,x,y,frames]=shot.map(Number);
+        return !room.independent || zoom<100 || zoom>200 || Math.abs(x)>(zoom-100)*1.6 ||
+          Math.abs(y)>(zoom-100)*1.12 || frames<1 || frames>600;
+      }
       const command=line.match(/^\/(turn|wait) (\d{1,4})$/);
       return !command || Number(command[2])>4095;
-    })) throw Error(npc.name+" • Use 1–256 plain English characters per line, /turn or /wait with 0–4095. No | characters. Maximum 1024 per branch.");
+    })) throw Error(npc.name+" • Use 1–256 plain English characters per line, /turn or /wait with 0–4095. For independent rooms, use /camera 150 -30 0 45. Keep the picture inside the frame. No | characters. Maximum 1024 per branch.");
     return lines.join("|");
   };
   const yes=branch(npc.yesScene);
@@ -570,8 +576,14 @@ function nativeChoice(npc) {
       const e=p.enemies.find(e=>e.id===npc.afterYesFight);
       if(!e?.nativePack || !/^[\x20-\x7e]{1,31}$/.test(e.nativePack) || e.nativePack.includes("|"))
         throw Error(npc.name+" needs a linked enemy with a valid native pack name.");
-      if(![1,2,3].includes(npc.fightCount))throw Error("Choose 1–3 enemies.");
-      fight="|/fight "+npc.fightCount+" "+e.nativePack;
+      if(!(room.independent && npc.localBattle) && ![1,2,3].includes(npc.fightCount))throw Error("Choose 1–3 enemies.");
+      if (room.independent && npc.localBattle) {
+        const q=npc.battleSpawn;
+        if (!q || ![q.x,q.y].every(Number.isFinite) || blocked(room,q.x,q.y))
+          throw Error(npc.name+" • Pick an enemy spawn on the walk mesh.");
+        const point=world(room,q,"Battle spawn");
+        fight="|/arena "+point.x+" "+point.z+" "+e.nativePack;
+      } else fight="|/fight "+npc.fightCount+" "+e.nativePack;
     }
   }
   if(yes.length+fight.length>1024)throw Error(npc.name+" • Shorten the Yes scene.");
@@ -630,7 +642,7 @@ function nativeNpcsText(required = true) {
           ...coords,
           npc.name,
           npc.dialogue,
-          ...nativeChoice(npc),
+          ...nativeChoice(npc,room),
           ...(route.length ? [route.map((q) => `${q.x},${q.z}`).join(";")] : []),
         ].join("\t"),
       );
@@ -699,6 +711,21 @@ function nativeDoorsText(required = true) {
   return rows.length ? "# Studio exits: source map, camera, X, Y, Z, radius, target map.\n" + rows.join("\n") + "\n" : "";
 }
 function exportNativeDoors() { save("Studio-Doors.tsv", nativeDoorsText()); }
+const motionFields=[
+  ["bone","Bone index",0,31,0],["axis","Axis (0 X, 1 Y, 2 Z)",0,2,1],
+  ["wind","Wind-up degrees",-180,180,-30],["strike","Strike degrees",-180,180,60],
+  ["hit","Impact frame",2,119,12],["duration","Total frames",3,120,26],
+];
+function nativeAction(a){
+  const code=[a.op==="Heal"?-2:a.op==="Wait"?-1:a.nativeIndex,a.value,a.below].join(":");
+  if(a.op!=="Attack" || !a.animateStrike)return code;
+  const values=motionFields.map(([key,label,min,max])=>{
+    if(!Number.isInteger(a[key]) || a[key]<min || a[key]>max)throw Error("Check "+label);
+    return a[key];
+  });
+  if(a.hit>=a.duration)throw Error("Impact must be before the end of the attack.");
+  return "~"+values.join(":")+":"+code;
+}
 const behaviorFields=[
   ["speed","Movement per frame",0,200,10],
   ["charge","Charge per frame (9000 fills bar)",1,2000,45],
@@ -754,7 +781,7 @@ function nativeBattlesText(required = true) {
         enemy.hp,
         enemy.script.length,
         ...behavior,
-        ...enemy.script.map((a) => [a.op === "Heal" ? -2 : a.op === "Wait" ? -1 : a.nativeIndex, a.value, a.below].join(":")),
+        ...enemy.script.map(nativeAction),
       ].join("\t"),
     );
   }
@@ -770,6 +797,22 @@ function nativeBattlesText(required = true) {
 function exportNativeBattles() {
   save("Studio-Battles.tsv", nativeBattlesText());
 }
+function readPack(url){
+  if(typeof url!=="string" || !/^data:[^,]*;base64,/.test(url) || url.length>12000000)throw Error("Invalid enemy ZIP.");
+  let total=0;
+  const files=unzipSync(Uint8Array.from(atob(url.split(",")[1]),c=>c.charCodeAt(0)),{filter:f=>{
+    if (f.name.endsWith("/"))return false;
+    if(!/^(enemy\.json|model\.bin|texture\.bin|anims\/[\w-]+\.bin|credits\.txt)$/.test(f.name)
+       || (total+=f.originalSize)>8000000)throw Error("Use a model, texture, enemy.json and anims folder at ZIP root (8 MB max).");
+    return true;
+  }});
+  if(!files["model.bin"] || !files["texture.bin"] || !files["enemy.json"])throw Error("Incomplete enemy ZIP.");
+  const info=JSON.parse(strFromU8(files["enemy.json"]));
+  if(info.format!==1 || !info.anims?.idle || !info.attacks?.length ||
+     Object.values(info.anims).some(path=>!files[path]) || info.sounds?.length)
+    throw Error("Use a format 1 enemy pack with idle, attacks and no sounds.");
+  return {files,name:info.name};
+}
 async function gameContentFiles() {
   const rooms = nativeRoomsText(),
     npcs = nativeNpcsText(false),
@@ -779,6 +822,11 @@ async function gameContentFiles() {
     files = await actorFiles();
   for (const [name, contents] of Object.entries(fields))
     files["fields/" + name] = contents;
+  for(const [i,e] of p.enemies.entries()) if(e.packZip && e.nativePack){
+    const pack=readPack(e.packZip);
+    if(pack.name!==e.nativePack)throw Error("Restore the original pack name for "+e.name);
+    for(const [path,bytes] of Object.entries(pack.files))files["foes/E"+String(i).padStart(3,"0")+"/"+path]=bytes;
+  }
   if (rooms) files["Studio-Rooms.tsv"] = strToU8(rooms);
   if (npcs) files["Studio-NPCs.tsv"] = strToU8(npcs);
   if (doors) files["Studio-Doors.tsv"] = strToU8(doors);
@@ -786,7 +834,7 @@ async function gameContentFiles() {
   if (!Object.keys(files).length)
     throw Error("Choose a native background, NPC, exit or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. Keep the actors folder beside Studio-NPCs.tsv for imported models. Disc NPCs use their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nBattle rules require an imported enemy pack with the exact name selected in Studio. Attack, Heal and Wait actions are exported. Wait skips one charged turn. Set the imported enemy through F1 > PE Enhancements > Debug > Fights.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. Keep the actors folder beside Studio-NPCs.tsv for imported models. Disc NPCs use their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nKeep the foes directory beside Studio-Battles.tsv for attached enemy packs. Other packs must be installed separately. Attack, Heal and Wait actions are exported. Wait skips one charged turn. For scene battles choose Yes at the NPC prompt. Leave random battles enabled.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -1041,7 +1089,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.13.0");
+  $("i", panel, "EXPANSION STUDIO   /   0.14.0");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -1272,6 +1320,9 @@ function openDialogue(source) {
   render();
 }
 function render() {
+  const old=app.querySelector("main.workbench");
+  const identity=JSON.stringify([tab,r?.id,obj?.id,selected.Enemies]);
+  const offsets=old?.dataset.identity===identity ? Array.from(old.children,c=>c.scrollTop) : null;
   cleanup.splice(0).forEach((f) => f());
   app.replaceChildren();
   const missing = p.rooms.find((a) => a.source && !discs.has(a.source.serial))
@@ -1355,6 +1406,11 @@ function render() {
     left = $("aside", main),
     mid = $("article", main),
     right = $("aside", main);
+  if(tab==="Field" || tab==="Enemies"){
+    main.classList.add("workbench");
+    main.dataset.identity=identity;
+    if(offsets) queueMicrotask(()=>Array.from(main.children,(c,i)=>{c.scrollTop=offsets[i];}));
+  }
   if (tab === "Dialogue")
     return dialogueEditor({
       disc: currentDisc,
@@ -1778,7 +1834,7 @@ function initNpcImages(room, repaint) {
 }
 let nativePicking = null;
 let nativeRoutePicking = null;
-let routeEditing = null;
+let routeEditing = null, spawnPicking=null;
 let walkDrawing = false,
   walkPoints = [],
   walkRoom = null;
@@ -1891,6 +1947,11 @@ function draw(n, a) {
       g.save(); g.strokeStyle = "#70d8ec"; g.fillStyle = "#70d8ec"; g.lineWidth = 2;
       g.beginPath(); obj.nativeRoute.forEach((q,i) => i ? g.lineTo(q.screenX,q.screenY) : g.moveTo(q.screenX,q.screenY)); g.stroke();
       obj.nativeRoute.forEach((q,i) => { g.beginPath(); g.arc(q.screenX,q.screenY,8,0,Math.PI*2); g.fill(); g.fillStyle="#102026"; g.font="bold 10px sans-serif"; g.textAlign="center"; g.fillText(String(i+1),q.screenX,q.screenY+3); g.fillStyle="#70d8ec"; }); g.restore();
+    }
+    if (!game && obj?.localBattle && obj.battleSpawn && a===r) {
+      const {x,y}=obj.battleSpawn;
+      g.save(); g.fillStyle="#ec684d";g.beginPath();g.arc(x,y,10,0,Math.PI*2);g.fill();
+      g.font="bold 16px sans-serif";g.fillText("Enemy",x+14,y+5);g.restore();
     }
     if (!game && obj?.kind === "NPC" && obj.route?.length && a === r) {
       g.save();
@@ -2167,6 +2228,12 @@ function fieldView(mid, right) {
           });
         })
         .catch((e) => tip(e.message));
+      return;
+    }
+    if (spawnPicking && obj?.id===spawnPicking) {
+      if (blocked(r,x,y)) return tip("Choose a walkable location.");
+      spawnPicking=null;
+      edit(()=>{obj.battleSpawn={x,y};});
       return;
     }
     if (routeEditing && obj?.id === routeEditing) {
@@ -2447,9 +2514,26 @@ function fieldView(mid, right) {
           if(obj.afterYesFight){
             if(obj.afterYesFight!=="disc"){
               obj.fightCount ??= 1;
-              bounded(right,"Enemies",obj,"fightCount",1,3);
+              obj.localBattle ??= false;
+              if(r.independent) field(right,"Fight on this walk mesh",obj,"localBattle");
+              if (r.independent && obj.localBattle) {
+                btn(right,spawnPicking===obj.id?"Cancel spawn selection":"Pick enemy spawn",()=>{
+                  spawnPicking=spawnPicking===obj.id?null:obj.id;
+                  routeEditing=null;
+                  render();
+                });
+                hint(right,"One enemy. Click the walkable floor away from the player. The red marker is its starting position.");
+              } else bounded(right,"Enemies",obj,"fightCount",1,3);
             }
-            hint(right,"Requires Enemy import. Fight in M030, then return. Events apply on victory. Add packs in Enemies.");
+            const here=r.independent && obj.localBattle && obj.afterYesFight!=="disc";
+            hint(right,"Requires Enemy import. "+(here?"Fight here.":"Fight in M030, then return.")+" Events apply on victory.");
+
+          }
+          if(r.independent) {
+            hint(right,"Camera lines use zoom %, horizontal shift, vertical shift and frames. Zoom 100–200. A 30-frame move takes one second.");
+            btn(right,"Frame Yes scene with camera moves",()=>edit(()=>{
+              obj.yesScene="/camera 150 -30 0 30\n"+obj.yesScene+"\n/camera 100 0 0 30";
+            }));
           }
           hint(right,"One subtitle per line. Use /turn 2048 to face the opposite of yaw 0 or /wait 30 for one second. Requirements apply before the question. These scenes replace regular dialogue in game.");
         }
@@ -2827,6 +2911,11 @@ function enemyLibrary(left, mid, right) {
   h(right, "Native imported enemy");
   enemy.nativePack ??= "";
   field(right, "Native pack name", enemy, "nativePack");
+  btn(right,"Attach native pack ZIP",()=>pick(".zip",async file=>{
+    const url=await data(file),pack=readPack(url);
+    edit(()=>{enemy.packZip=url;enemy.nativePack=pack.name;});
+  }));
+  if(enemy.packZip)btn(right,"Detach pack files",()=>edit(()=>delete enemy.packZip));
   enemy.overrideBehavior ??= false;
   field(right,"Override pack behavior",enemy,"overrideBehavior");
   if (enemy.overrideBehavior) {
@@ -2841,7 +2930,7 @@ function enemyLibrary(left, mid, right) {
   btn(right, "Export native battle rules", exportNativeBattles);
   hint(
     right,
-    "Enter the exact name of an enemy pack already installed in the PC port. Native rules support up to 16 Attack, Heal or Wait actions. Wait spends one charged turn. The pack supplies the model and animations.",
+    "Attach a pack or enter an installed pack name. The viewer shows the Studio model. Test native attacks in game. Native rules support up to 16 Attack, Heal or Wait actions. Wait spends one charged turn. The pack supplies the model and animations.",
   );
   hint(
     right,
@@ -2904,6 +2993,15 @@ function enemyLibrary(left, mid, right) {
     if (action.op === "Attack" && enemy.nativePack) {
       action.nativeIndex ??= 0;
       bounded(box, "Native attack slot (0–3)", action, "nativeIndex", 0, 3);
+      action.animateStrike ??= false;
+      field(box,"Animate this strike",action,"animateStrike");
+      if(action.animateStrike){
+        for(const [key,label,min,max,initial] of motionFields){
+          action[key] ??= initial;
+          bounded(box,label,action,key,min,max);
+        }
+        hint(box,"Adds a rotation to the pack clip. Bone 0 turns the whole body. Wind-up peaks halfway to impact. Recovery ends at the final frame.");
+      }
     }
     if (action.op === "Attack" || action.op === "Heal") {
       bounded(

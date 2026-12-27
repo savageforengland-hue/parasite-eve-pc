@@ -5,7 +5,7 @@
 #define PE_STUDIO_STEPS 16
 #define PE_STUDIO_WAIT (-1)
 #define PE_STUDIO_HEAL (-2)
-typedef struct PeStudioAttack { int index, power, below; } PeStudioAttack;
+typedef struct PeStudioAttack { int index, power, below, bone, axis, wind, strike, hit, duration; } PeStudioAttack;
 typedef struct PeStudioBattle { int hp, count, speed, charge, radius, stagger, defense, exp, reach; PeStudioAttack action[PE_STUDIO_STEPS]; } PeStudioBattle;
 /* 1 matched; 0 no match; -1 invalid matching row. No partial writes. */
 int pe_studio_battle_read(const char *path, const char *name, int available_attacks, PeStudioBattle *out);

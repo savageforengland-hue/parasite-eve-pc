@@ -342,12 +342,29 @@ static struct {
     StudioNpc *npc;
     uint32_t flags;
     const char *next;
-    int delay;
+    int delay, elapsed, duration;
+    int from[3], to[3];
 } scene;
 
+static void camera_pose(int zoom,int x,int y) {
+    if (!g_StudioField) return;
+    StudioField *field=g_StudioField;
+    field->zoom=zoom;
+    field->pan_x=x;
+    field->pan_y=y;
+    GeomStateAddress address,base;
+    GEOM_STATE_OFFSET(address,base,entry_offset_1C,0);
+    int lens=field->projection*(100+zoom)/100;
+    address.viewport->prefix.gpu.geom_screen=lens;
+    *g_GeomScroll.words.projectionDistance=lens;
+    g_GeomScroll.state.position.screenOffsetX=160+x;
+    g_GeomScroll.state.position.screenOffsetY=112+y;
+}
+
+static int studio_floor(int x,int z);
 static void choose_branch(int yes, void *user) {
     if (!scene.npc || scene.npc!=user) return;
-    if (yes && strncmp(scene.npc->branch[1],"/fight ",7) && !strstr(scene.npc->branch[1],"|/fight ")) commit_story(scene.flags);
+    if (yes && strncmp(scene.npc->branch[1],"/arena ",7) && !strstr(scene.npc->branch[1],"|/arena ") && strncmp(scene.npc->branch[1],"/fight ",7) && !strstr(scene.npc->branch[1],"|/fight ")) commit_story(scene.flags);
     if (!yes) scene.flags=progress.flags;
     scene.next=scene.npc->branch[!!yes];
     pe_mod_log("pe_qol","Studio choice %s",yes ? "yes" : "no");
@@ -361,19 +378,54 @@ static int play_scene(int room) {
         return 0;
     }
     g_FieldPadBits=g_FieldPadPressed=0;
+    if (scene.elapsed<scene.duration) {
+        double t=(double)++scene.elapsed/scene.duration;
+        t=t*t*(3-2*t);
+        int pose[3];
+        for (int i=0;i<3;i++) pose[i]=(int)(scene.from[i]+(scene.to[i]-scene.from[i])*t);
+        camera_pose(pose[0],pose[1],pose[2]);
+        return 1;
+    }
     if (scene.delay>0) { scene.delay--; return 1; }
-    if (!*scene.next) { scene.npc=NULL; return 1; }
+    if (!*scene.next) { camera_pose(0,0,0); scene.npc=NULL; return 1; }
     char line[1025];
     size_t len=strcspn(scene.next,"|");
     memcpy(line,scene.next,len);
     line[len]=0;
     scene.next+=len;
     if (*scene.next) scene.next++;
+    if (!strncmp(line,"/camera ",8) && g_StudioField) {
+        int zoom,x,y,frames;
+        char extra;
+        if (sscanf(line+8,"%4d %4d %4d %4d%c",&zoom,&x,&y,&frames,&extra)==4 &&
+            zoom>=100 && zoom<=200 && abs(x)<=(zoom-100)*160/100 &&
+            abs(y)<=(zoom-100)*112/100 && frames>=1 && frames<=600) {
+            scene.from[0]=g_StudioField->zoom;
+            scene.from[1]=g_StudioField->pan_x;
+            scene.from[2]=g_StudioField->pan_y;
+            scene.to[0]=zoom-100; scene.to[1]=x; scene.to[2]=y;
+            scene.duration=frames; scene.elapsed=0;
+            pe_mod_log("pe_qol","Studio camera %d %d %d over %d",zoom,x,y,frames);
+        }
+        return 1;
+    }
+    if (!strncmp(line,"/arena ",7)) {
+        camera_pose(0,0,0);
+        const PeStudioFight *api=pe_service_get("studio_fight",1);
+        int x,z,n=0;
+        scene.npc=NULL;
+        if (*scene.next || sscanf(line+7,"%6d %6d %n",&x,&z,&n)!=2 || !n ||
+            x < -32768 || x>32767 || z < -32768 || z>32767 || !studio_floor(x,z) ||
+            !api || !api->start(line+7+n,1,1,x,z,commit_story,scene.flags))
+            pe_restored_text_show("Arena unavailable. Check spawn and pack.");
+        return 1;
+    }
     if (!strncmp(line,"/fight ",7)) {
+        camera_pose(0,0,0);
         const PeStudioFight *api=pe_service_get("studio_fight",1);
         scene.npc=NULL;
         if (*scene.next || line[7]<'1' || line[7]>'3' || (line[8] && line[8]!=' ') ||
-            !api || !api->start(line[8] ? line+9 : "",line[7]-'0',commit_story,scene.flags))
+            !api || !api->start(line[8] ? line+9 : "",line[7]-'0',0,0,0,commit_story,scene.flags))
             pe_restored_text_show("Fight unavailable. Check Enemy import and pack.");
         return 1;
     }
@@ -396,6 +448,7 @@ static int play_scene(int room) {
 
 static void studio_scene(int room) {
     memset(&scene,0,sizeof scene);
+    camera_pose(0,0,0);
     start_tracking(room);
     for (int i=0;i<s_count;i++) {
         studio_actor_free(s_rows[i].actor);

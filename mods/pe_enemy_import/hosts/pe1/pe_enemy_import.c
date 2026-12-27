@@ -24,6 +24,10 @@
 #include "pe_game.h"
 #include "pe_mod_host.h"
 #include "pe_studio_fight.h"
+#include "pe1/script_queue.h"
+extern int Studio_StepEncounter(int mode);
+#include "pe1/script_state.h"
+#include "pe1/studio_room.h"
 #include "pe_mod_menu.h"
 #include "pe_services.h"
 #include "pe_pages.h"
@@ -37,6 +41,7 @@
 #include "pe1/scene_dispatch.h"
 #include "pe1/scene_room.h"
 #include "pe1/script_queue.h"
+extern int Studio_StepEncounter(int mode);
 
 #define MOD_ID "pe_enemy_import"
 #define PE_PAGE_FIGHTS PE_PAGE_DEBUG "/Fights"
@@ -242,9 +247,11 @@ static void pe_finish(const char *result) {
 
 static void (*studio_won)(unsigned);
 static unsigned studio_flags;
+static int local_encounter;
 
 static void pe_end_trip(void) {
     studio_won=NULL;
+    local_encounter=0;
     pe_enemy_battle_disarm();
     s.state = PE_IDLE;
 }
@@ -327,6 +334,31 @@ static void pe_step(void) {
     if (!pe_save_loaded() || (unsigned)g_SceneDispatchToken == PE_TOKEN_TITLE) {   /* Game Over, the title */
         if (s.state >= PE_FIGHT) pe_finish("lost (Game Over)");
         pe_end_trip();
+        return;
+    }
+    if (local_encounter) {
+        if (s.state==PE_FIGHT && pe_in_battle()) {
+            /* Let the battle texture transition finish before starting the clock. */
+            if (++s.frames==5) Script_SignalExit();
+            return;
+        }
+        int status=Studio_StepEncounter(0);
+        if (status<0) {
+            g_GameState.memcard_init_phase=0;
+            g_GameState.flags &= ~0x800000u;
+            pe_end_trip();
+            return;
+        }
+        if (pe_in_battle()) {
+            if (s.state!=PE_FIGHT) {
+                pe_enemy_battle_local_join();
+                s.frames=0;
+                s.state=PE_FIGHT;
+            }
+        } else if (status==1) {
+            if (studio_won && s.saw_enemies && !s.live_enemies) studio_won(studio_flags);
+            pe_end_trip();
+        }
         return;
     }
     switch (s.state) {
@@ -432,7 +464,7 @@ static void pe_begin_fight(int f) {
     s.state = PE_LEAVE;   /* on the next free field frame, once the panel closes */
 }
 
-static int studio_fight(const char *name, int count, void (*won)(unsigned), unsigned flags) {
+static int studio_fight(const char *name, int count, int local, int x, int z, void (*won)(unsigned), unsigned flags) {
     if (!name || count<1 || count>3 || pe_ready_fight()<0 ||
         (g_ScriptVariableBank[PE_VAR_BATTLE_FLAGS] & PE_SKIP_BATTLES)) return 0;
     int choice=0;
@@ -444,10 +476,20 @@ static int studio_fight(const char *name, int count, void (*won)(unsigned), unsi
         }
         if (!choice) return 0;
     }
+    if (local && (!choice || count!=1 || !g_StudioField || !pe_field_ready() ||
+                  g_GameState.memcard_init_phase || (g_GameState.story_day_flags&3))) return 0;
     if (choice && !pe_enemy_battle_arm(choice,count,1)) return 0;
     if (!choice) pe_enemy_battle_disarm();
     studio_won=won;
     studio_flags=flags;
+    if (local) {
+        if (!pe_enemy_battle_local_prepare(x,z)) { pe_end_trip(); return 0; }
+        local_encounter=1;
+        s.live_enemies=s.saw_enemies=0;
+        s.state=PE_WAIT_BATTLE;
+        pe_mod_log(MOD_ID,"Studio arena start M%03d",pe_room_number());
+        return 1;
+    }
     pe_begin_fight(1); /* M030, second encounter zone */
     return 1;
 }

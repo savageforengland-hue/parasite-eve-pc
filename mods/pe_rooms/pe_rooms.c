@@ -63,6 +63,7 @@ static RoomMaskPacket *s_masks;
 static size_t s_mask_count;
 /* Optional Studio stills replace one existing map/view. No disc data is bundled.
  * This leaves the original camera, world collision, scripts and actor simulation in place. */
+#include "pe1/studio_room.h"
 static uint16_t *s_studio_original;
 static int s_studio_map = -1, s_studio_view = -1, s_studio_active;
 static void studio_restore(void) {
@@ -469,6 +470,17 @@ static int on_background(void *ctx, void *user) {
     RenderTexturedQuad *quads = s_quads[b->slot];
     picture_quad(&quads[0], 0, PIC_TOP, PIC_SPLIT, PIC_TOP + FIELD_H);
     picture_quad(&quads[1], PIC_SPLIT, PIC_TOP, PIC_W, PIC_TOP + FIELD_H);
+    if (s_studio_active && !s_show && g_StudioField && g_StudioField->zoom) {
+        int scale=100+g_StudioField->zoom;
+        int cx=160+g_StudioField->pan_x, cy=112+g_StudioField->pan_y;
+        for (int i=0;i<2;i++) {
+            RenderTexturedQuad *q=&quads[i];
+            q->x0=q->x2=cx+((int)q->x0-160)*scale/100;
+            q->x1=q->x3=cx+((int)q->x1-160)*scale/100;
+            q->y0=q->y1=cy-112*scale/100;
+            q->y2=q->y3=cy+112*scale/100;
+        }
+    }
     link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[0]);
     link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[1]);
     if (s_show && s_foreground) {

@@ -9,7 +9,7 @@ async function installGameContent(gameDir, files) {
   let size = 0;
   for (const [name, value] of entries) {
     if (
-      !/^(actors\/N\d{3}\.snm|fields\/M\d{3}-C\d{3}\.png|Studio-Rooms\.tsv|Studio-NPCs\.tsv|Studio-Doors\.tsv|Studio-Battles\.tsv|READ-ME\.txt)$/.test(
+      !/^(foes\/E\d{3}\/(enemy\.json|model\.bin|texture\.bin|credits\.txt|anims\/[\w-]+\.bin)|actors\/N\d{3}\.snm|fields\/M\d{3}-C\d{3}\.png|Studio-Rooms\.tsv|Studio-NPCs\.tsv|Studio-Doors\.tsv|Studio-Battles\.tsv|READ-ME\.txt)$/.test(
         name,
       )
     )

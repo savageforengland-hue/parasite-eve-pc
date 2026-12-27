@@ -340,6 +340,11 @@ static void rot_xyz(double ax, double ay, double az, double out[3][3]) {
 }
 
 int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) {
+    return pe_enemy_pose_rotated(p,anim,frame,out,-1,0,0);
+}
+
+int pe_enemy_pose_rotated(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3],
+                          int bone, int axis, double degrees) {
     Frame f[PE_ENEMY_MAX_BONES];
     double rest[PE_ENEMY_MAX_BONES][3];
     const int16_t *d;
@@ -355,7 +360,8 @@ int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) 
         const PeEnemyBone *b = &p->bone[i];
         double loc[3][3];
         const int16_t *ang = d + 3 + 3 * i;
-        rot_xyz(ang[0], ang[1], ang[2], loc);
+        double delta=i==bone ? degrees*4096.0/360.0 : 0;
+        rot_xyz(ang[0]+(axis==0?delta:0),ang[1]+(axis==1?delta:0),ang[2]+(axis==2?delta:0),loc);
         if (b->parent < 0) {
             memcpy(f[i].m, loc, sizeof loc);
             f[i].t[0] = d[0]; f[i].t[1] = d[1]; f[i].t[2] = d[2];

@@ -12,13 +12,15 @@ const {installGameContent}=require('./native-install.cjs');
   assert.equal(await fs.readFile(path.join(dir,'Studio-Content','Studio-NPCs.tsv'),'utf8'),'npc');
   assert.equal(await fs.readFile(path.join(dir,'Studio-Content','Studio-Doors.tsv'),'utf8'),'door');
   assert.equal(await fs.readFile(path.join(dir,'Studio-Content','Studio-Rooms.tsv'),'utf8'),'room');
-  const two={'Studio-Battles.tsv':new TextEncoder().encode('battle')};
+  const two={'foes/E000/anims/idle.bin':new Uint8Array([1]),'Studio-Battles.tsv':new TextEncoder().encode('battle')};
   result=await installGameContent(dir,two);assert(result.backup);
   assert.equal(await fs.readFile(path.join(dir,result.backup,'Studio-NPCs.tsv'),'utf8'),'npc');
   assert.equal(await fs.readFile(path.join(dir,'Studio-Content','Studio-Battles.tsv'),'utf8'),'battle');
   await assert.rejects(()=>installGameContent(dir,{'../escape':new Uint8Array([1])}),/Unexpected/);
   await assert.rejects(()=>installGameContent(dir,{'fields/M002-C000.png':new Uint8Array([1])}),/Invalid/);
   assert.equal(await fs.readFile(path.join(dir,'Studio-Content','Studio-Battles.tsv'),'utf8'),'battle');
+  await assert.rejects(()=>installGameContent(dir,{'foes/E000/anims/../bad.bin':png}),/Unexpected/);
+  assert.equal((await fs.readFile(path.join(dir,'Studio-Content/foes/E000/anims/idle.bin')))[0],1);
   console.log('Install, backup, rejected paths and rollback safety passed');
  } finally {await fs.rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -30,7 +30,7 @@
 
 #define PE_ENEMY_MAX_BONES 32
 #define PE_ENEMY_MAX_VERTICES 4096
-#define PE_ENEMY_MAX_TRIANGLES 4096
+#define PE_ENEMY_MAX_TRIANGLES 5120
 #define PE_ENEMY_MAX_ANIMS 16
 #define PE_ENEMY_MAX_ATTACKS 4
 #define PE_ENEMY_NO_BONE 0xFF
@@ -99,6 +99,8 @@ unsigned pe_enemy_pack_audio_roles(const PeEnemyPack *pack);
 
 /* Every vertex posed for frame `frame` of anim `anim` (clamped to its last frame), into out
  * (pack->vertices entries, model frame: floor y 0). Returns 0, -1 for a bad anim. */
+int pe_enemy_pose_rotated(const PeEnemyPack *pack, int anim, int frame, int16_t (*out)[3],
+                          int bone, int axis, double degrees);
 int pe_enemy_pose(const PeEnemyPack *pack, int anim, int frame, int16_t (*out)[3]);
 
 #endif

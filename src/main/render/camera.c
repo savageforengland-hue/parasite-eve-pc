@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PE_MODS
+#include "pe1/studio_room.h"
+#endif
 #include "pe1/battle_runtime.h"
 #include "pe1/field_movement.h"
 #include "pe1/game_state.h"
@@ -731,6 +734,12 @@ int Render_SetViewport(const s32 *position) {
         axisValue = y_bound - 112;
         view_y = viewportValue - axisValue;
     }
+#ifdef PE_MODS
+    if (g_StudioField && g_StudioField->zoom) {
+        view_x=160+g_StudioField->pan_x;
+        view_y=112+g_StudioField->pan_y;
+    }
+#endif
     g_GeomScroll.state.position.screenOffsetX = view_x;
     g_GeomScroll.state.position.screenOffsetY = view_y;
     s_ExactCamera.game_x = g_GeomScroll.state.position.cameraOffsetX;

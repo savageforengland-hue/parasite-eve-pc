@@ -204,7 +204,7 @@ s32 Entity_GetDistanceComponents(s32 *args[]) {
 
 /* Original battle-entry opcode 85; the historical name also covers the
  * menu-background transition shared with card screens. */
-s32 Boot_MemCardStepInit(int **arg0) {
+s32 Studio_StepEncounter(int mode) {
     Pe1GameState *base;
     int status;
 
@@ -244,7 +244,7 @@ s32 Boot_MemCardStepInit(int **arg0) {
         break;
     case 0x3A:
         g_GameStateFlags |= 2;
-        Battle_StartEncounter((u8)**arg0);
+        Battle_StartEncounter((u8)mode);
         base->memcard_init_phase = 0x3BU;
         break;
     case 0x3B:
@@ -257,6 +257,12 @@ s32 Boot_MemCardStepInit(int **arg0) {
     default:
         return 1;
     }
+    return 0;
+}
+
+s32 Boot_MemCardStepInit(int **arg0) {
+    int status = Studio_StepEncounter(g_GameState.memcard_init_phase == 0x3A ? **arg0 : 0);
+    if (status) return status;
     g_ScriptCursorAddress -= 0xC;
     g_ScriptNodePool->active = 1;
     return 0;

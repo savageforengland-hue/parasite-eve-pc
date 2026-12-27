@@ -1075,7 +1075,7 @@ int Scene_LoadRoom(unsigned int roomId)
         PE_HOOK(PE_HOOK_ROOM_TEMPLATE, &studio_room);
         if (g_StudioField) {
             /* One camera, no baked room sprites, triggers or disc task bank.
-             * The actor and texture banks are global Disc 1 resources. */
+             * The actor and texture banks are global Disc 1 resources. Bank 12 includes combat poses. */
             struct StudioGeometry { GeomState header; CameraViewport camera; };
             struct StudioGeometry *geo = calloc(1, sizeof *geo);
             if (!geo) return -3;
@@ -1095,7 +1095,7 @@ int Scene_LoadRoom(unsigned int roomId)
             free(geometry_owner);
             geometry_owner = state->geometry_state = &geo->header;
             state->geometry_disk_bytes = state->geometry_disk_entry_offset = bytes;
-            state->requested_entity_bank = 11;
+            state->requested_entity_bank = 12;
             state->room_type = 2;
             state->pending_stream_banks[0] = state->pending_stream_banks[1] = 0;
             state->pending_sample_bank = -1;

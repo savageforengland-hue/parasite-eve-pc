@@ -13,7 +13,7 @@ static int number(char **s, long min, long max, char separator, int *out) {
 int pe_studio_battle_read(const char *path,const char *name,int available,PeStudioBattle *out) {
     if(!path || !*path || !name || !out || available<0 || available>PE_STUDIO_ATTACKS)return 0;
     FILE *f=pe_file_open(path,"rb");if(!f)return 0;
-    char line[512];int result=0;
+    char line[1200];int result=0;
     while(fgets(line,sizeof line,f)) {
         if(line[0]=='#' || line[0]=='\n' || line[0]=='\r')continue;
         char *tab=strchr(line,'\t');if(!tab)continue;*tab=0;
@@ -35,7 +35,17 @@ int pe_studio_battle_read(const char *path,const char *name,int available,PeStud
         int good=1;
         for(int i=0;i<tmp.count;i++){
             char end=i==tmp.count-1?'\n':'\t';
+            PeStudioAttack *a=&tmp.action[i];
+            if (*p=='~') {
+                ++p;
+                if (!number(&p,0,31,':',&a->bone) || !number(&p,0,2,':',&a->axis) ||
+                    !number(&p,-180,180,':',&a->wind) || !number(&p,-180,180,':',&a->strike) ||
+                    !number(&p,2,119,':',&a->hit) || !number(&p,a->hit+1,120,':',&a->duration)) {
+                    good=0; break;
+                }
+            }
             if(!number(&p,PE_STUDIO_HEAL,available-1,':',&tmp.action[i].index) || !number(&p,0,65535,':',&tmp.action[i].power) || !number(&p,1,100,end,&tmp.action[i].below)){good=0;break;}
+            if (a->duration && a->index<0) { good=0; break; }
         }
         if(good && *p==0){*out=tmp;result=1;}break;
     }

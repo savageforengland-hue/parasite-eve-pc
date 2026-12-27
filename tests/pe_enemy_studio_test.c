@@ -9,6 +9,7 @@ int main(int argc,char **argv) {
     fputs("# Studio test\nTester\t321\t2\t0:7:100\t1:33:50\nBroken\t999\t2\t0:4:100\t9:3:50\nSupport\t321\t3\t0:7:100\t-2:50:50\t-1:0:100\nInvalid\t321\t1\t-3:1:100\n",f);fputs("Long\t123\t16\t@12:70:210:1:9:25:1500",f);
     for (int i=0;i<16;i++) fputs("\t0:40:100",f);
     fputs("\nBad\t123\t1\t@12:0:210:1\t0:40:100\n",f);
+    fputs("Motion\t35\t1\t~6:0:-35:85:13:32:0:5:100\nBadMotion\t35\t1\t~0:1:5:10:12:12:0:4:100\n",f);
     fclose(f);
     PeStudioBattle rule={0};
     assert(pe_studio_battle_read(argv[1],"missing",2,&rule)==0);
@@ -30,5 +31,8 @@ int main(int argc,char **argv) {
     assert(pe_studio_battle_read(argv[1],"Long",2,&rule)==1);
     assert(rule.speed==12 && rule.charge==70 && rule.radius==210 && rule.stagger==1 && rule.exp==25 && rule.defense==9 && rule.reach==1500);
     assert(pe_studio_battle_next(&rule,15,123,1)==15);
+    assert(pe_studio_battle_read(argv[1],"Motion",1,&rule)==1);
+    assert(rule.action[0].bone==6 && rule.action[0].wind==-35 && rule.action[0].duration==32);
+    assert(pe_studio_battle_read(argv[1],"BadMotion",1,&rule)==-1);
     puts("Studio native enemy rules passed");
 }

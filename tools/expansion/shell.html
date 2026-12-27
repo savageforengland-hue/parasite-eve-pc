@@ -262,6 +262,11 @@
       .gate i { color:#d18a78; }
       dialog { background:#242421; border:1px solid #64574b; border-radius:2px; }
       #note { background:#e8d6bb; color:#28201b; border-radius:2px; }
+      @media(min-width:941px) {
+        main.workbench { height:calc(100vh - 125px); grid-template-rows:minmax(0,1fr); }
+        main.workbench > * { overflow:auto; min-height:0; scrollbar-color:#70554c #20211f; }
+        main.workbench textarea { min-height:110px; }
+      }
       @media(max-width:940px) { main { grid-template-columns:175px minmax(0,1fr); } }
       @media(max-width:620px) { main { display:block; } }
     </style>

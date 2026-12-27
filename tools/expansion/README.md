@@ -1,4 +1,4 @@
-# Expansion Studio 0.13.0 • Offline desktop preview
+# Expansion Studio 0.14.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -82,7 +82,7 @@ For a native NPC on an original disc scene, select an NPC, choose Torres or Wayn
 5. Add a Door, enable its native exit, enter a destination map number and drag it onto the mesh. Add another native door in the starting disc room targeting your Studio number. On a disc room use Pick native exit position. The playtest Destination selector is separate from the game map number.
 6. Choose Game content → Install into bundled game. Start the bundled game with Disc 1. Enable All mods, PE Enhancements and RE rooms in F1 and restart. Press interact near a sparkle or an NPC. To use the companion Independent-451.json project, choose Open after reading Disc 1. The entrance is on the right in M002 outside Carnegie Hall. The exit on the right of M451 leads to M003.
 
-Use a disposable save. Independent fields build their camera and floor in memory. They load the player and common texture banks directly from Disc 1. On return to a disc room the port identifies the previous map as M002. Disc destinations can run story logic or expect a different entrance. Keep matching content installed. The subway test covers loading a card block and quick loading on Disc 1. Test each new route with a spare save. General Studio event chains, custom battle encounters and arbitrary script bytecode do not run in these fields.
+Use a disposable save. Independent fields build their camera and floor in memory. They load the player and common texture banks directly from Disc 1. On return to a disc room the port identifies the previous map as M002. Disc destinations can run story logic or expect a different entrance. Keep matching content installed. The subway test covers loading a card block and quick loading on Disc 1. Test each new route with a spare save. General Studio event chains and arbitrary script bytecode do not run in these fields.
 
 ### The subway pass and story progress
 
@@ -103,4 +103,36 @@ Open Subway-Battle.json after reading North American Disc 1. Install the project
 
 Select a native NPC and enable **Ask a Yes / No question**. Write a short question and a sequence for each answer. Each line opens a separate dialogue box. Use /turn 2048 on its own line to turn the NPC, or /wait 30 to pause for one second. Facing uses 0–4095 for a full rotation. Patrols pause during the scene. Use plain English text without vertical bars. Each branch allows 1024 characters including commands. Keep the ordinary dialogue filled for Studio playtests.
 
-**Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. This version does not support in-place combat on custom floors, new attack animations, multi-camera movies or arbitrary script bytecode.
+**Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
+
+# Subway Duel · Expansion Studio 0.14.0
+
+## Play the example
+
+1. Extract the Linux x64 application and run ExpansionStudio. Choose your North American Disc 1 image.
+2. Open Subway-Duel.json. The project already contains the guard pack. Choose **Game content → Install into bundled game** and start the bundled game.
+3. Under **F1 → Manage mods**, enable All mods, PE Enhancements, RE rooms and Enemy import. Restart the game. Leave random battles enabled. Use a separate test save.
+4. At the right side of Carnegie Hall exterior M002, interact with the sparkle. Talk to Walker in the subway. Choose Yes and defeat the guard. The far door consumes the pass and leads to M003.
+
+For manual installation, extract Subway-Duel-Content.zip inside an empty Game/Studio-Content folder and use Game/Start-Live.sh. Keep the actors, fields and foes folders alongside the TSV files. Back up other content first.
+
+## Edit the duel
+
+Select Walker in Field. Under **Battle after Yes**, select Platform Guard, enable **Fight on this walk mesh** and choose **Pick enemy spawn**. Click the walkable floor away from Start. The red marker shows the spawn. One imported enemy can fight in the current field. The disc encounter and multi-enemy option still use M030.
+
+In Enemies, open Platform Guard and edit **Animate this strike**. The example rotates bone 6 around X from a wind-up of −35 degrees to 85 degrees at impact on frame 13. Recovery finishes on frame 32. Each action can animate one bone around one axis on top of the pack clip. Use the bundled game to see the strike. The Studio viewer shows the selected Studio model clip.
+
+For your own enemy, use **Attach native pack ZIP**. Include enemy.json, model.bin, texture.bin and anims/*.bin at the root of a format 1 pack. The importer accepts up to 8 MB uncompressed with no sounds, 32 bones, 4096 vertices and 5120 triangles. Use unique pack names. The separate Guard.zip is provided for reuse.
+
+## Direct the camera
+
+In either answer box, put each shot on a separate line. The four numbers set zoom percent, horizontal and vertical shifts in native pixels, and duration in frames.
+
+    /camera 150 -30 0 24
+    /turn 2048
+    Win the duel for a pass.
+    /camera 100 0 0 20
+
+The first move takes 0.8 seconds at 30 frames per second. Use 100–200 percent zoom and 1–600 frames. Shifts must keep the entire frame covered. A shot holds during dialogue and resets before combat. These controls pan and zoom the existing view. They cannot reveal a new angle behind the background.
+
+Walker and the guard use adapted [Cesium Man](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan) © 2017 Cesium, logo © 2015 Cesium, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes include sampled poses, skeleton and palette conversion, and a new strike.

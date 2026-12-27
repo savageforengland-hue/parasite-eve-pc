@@ -103,12 +103,13 @@ typedef struct {
     int blow_done, stagger, last_hp, dead;
     int forms, lift;
     int drawn_frames, tris, hits, damage_done, attacks_started;
-    int studio_cursor, studio_power;
+    int studio_cursor, studio_power, motion_tick;
+    PeStudioAttack motion;
     int event_frame, sounds;         /* last frame whose events ran; sounds played */
     unsigned seen;                   /* bit per role: idle walk hurt die, attack = 1 << 4 */
 } PeFoe;
 
-static struct { char folder[64], name[32]; } s_list[PE_ENEMY_PACKS_MAX];
+static struct { char folder[64], name[32]; int studio; } s_list[PE_ENEMY_PACKS_MAX];
 static int s_listed;
 static char s_dir[1024];
 
@@ -139,18 +140,17 @@ static const char *const k_role_names[] = {"idle", "walk", "hurt", "die", "attac
 
 static int pe_cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
-static void pe_scan(void) {
+static char studio_dir[1024];
+static void scan_folder(const char *dir,int studio) {
     char **list;
     int count, i;
-    s_listed = 0;
-    if (pe_mod_path(s_dir, sizeof s_dir, "pe_enemies") != 0) return;
-    if (!(list = SDL_GlobDirectory(s_dir, "*", 0, &count))) return;
+    if (!(list = SDL_GlobDirectory(dir, "*", 0, &count))) return;
     qsort(list, (size_t)count, sizeof *list, pe_cmp);
     for (i = 0; i < count && s_listed < PE_ENEMY_PACKS_MAX; ++i) {
         char path[1300];
         SDL_PathInfo info;
         if (list[i][0] == '.' || strlen(list[i]) >= sizeof s_list[0].folder) continue;
-        snprintf(path, sizeof path, "%s/%s/enemy.json", s_dir, list[i]);
+        snprintf(path, sizeof path, "%s/%s/enemy.json", dir, list[i]);
         if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE) continue;
         snprintf(s_list[s_listed].folder, sizeof s_list[0].folder, "%s", list[i]);
         snprintf(s_list[s_listed].name, sizeof s_list[0].name, "%s", list[i]);
@@ -165,9 +165,21 @@ static void pe_scan(void) {
             if (scene) continue;
         }
         pe_mod_log(MOD_ID, "enemy pack %s (%s) found", s_list[s_listed].folder, s_list[s_listed].name);
+        s_list[s_listed].studio=studio;
         s_listed++;
     }
     SDL_free(list);
+}
+
+static void pe_scan(void) {
+    s_listed=0;
+    if (pe_mod_path(s_dir,sizeof s_dir,"pe_enemies")==0) scan_folder(s_dir,0);
+    const char *rules=SDL_getenv("PE_STUDIO_ENEMIES");
+    if (!rules) return;
+    const char *slash=strrchr(rules,'/');
+    if (!slash || (size_t)(slash-rules)+6>sizeof studio_dir) return;
+    snprintf(studio_dir,sizeof studio_dir,"%.*s/foes",(int)(slash-rules),rules);
+    scan_folder(studio_dir,1);
 }
 
 unsigned pe_enemy_choice_count(void) { return 1u + (unsigned)s_listed; }
@@ -179,7 +191,7 @@ const char *pe_enemy_choice_name(unsigned i) {
 
 int pe_enemy_battle_pack_path(int choice, char *out, size_t size) {
     if (choice <= 0 || choice > s_listed) return -1;
-    const int written = snprintf(out, size, "%s/%s", s_dir, s_list[choice - 1].folder);
+    const int written = snprintf(out, size, "%s/%s", s_list[choice-1].studio ? studio_dir : s_dir, s_list[choice - 1].folder);
     return written < 0 || (size_t)written >= size ? -1 : 0;
 }
 
@@ -245,6 +257,13 @@ static PeBattlePack *pe_load(const char *dir) {
     const int studio=pe_studio_battle_read(SDL_getenv("PE_STUDIO_ENEMIES"),pack->name,pack->attacks,&resource->studio);
     if (studio==1) {
         const PeStudioBattle *rule=&resource->studio;
+        for (int i=0;i<rule->count;i++) {
+            if (rule->action[i].duration && rule->action[i].bone>=pack->bones) {
+                pe_mod_log(MOD_ID,"Studio attack %d references a missing bone",i);
+                pe_enemy_pack_free(pack);
+                return NULL;
+            }
+        }
         pack->hp=rule->hp;
         if (rule->charge) {
             pack->speed=rule->speed;
@@ -611,6 +630,19 @@ static void pe_begin(void) {
     s.active = 1;
 }
 
+static int local_x,local_z;
+int pe_enemy_battle_local_prepare(int x,int z) {
+    if (!s_armed || !pe_texture_load(s_roster[0])) return 0;
+    local_x=x; local_z=z;
+    return 1;
+}
+void pe_enemy_battle_local_join(void) {
+    pe_begin();
+    s_armed=0;
+    s.joined=1;
+    pe_spawn(s_roster[0],local_x*65536,0,local_z*65536);
+}
+
 static void pe_end(const char *why) {
     int beaten = 0, i;
     if (!s.active) return;
@@ -738,7 +770,13 @@ static void pe_foe_think(PeFoe *f) {
 
     if (f->attack) {
         const PeEnemyAttack *atk = &pack->attack[f->attack - 1];
-        if (!f->blow_done && f->frame >= atk->hit) {
+        int hit=f->frame>=atk->hit;
+        if (f->motion.duration) {
+            ++f->motion_tick;
+            hit=f->motion_tick>=f->motion.hit;
+            done=f->motion_tick>=f->motion.duration;
+        }
+        if (!f->blow_done && hit) {
             f->blow_done = 1;
             diff = pe_turn_diff(a->rot_y, want);
             const int aim_y = aya ? (aya->pos_y >> 16) - 300 : 0;
@@ -799,6 +837,8 @@ static void pe_foe_think(PeFoe *f) {
                     f->studio_cursor=(step+1)%rules->count;
                     if(f->attacks_started<4) pe_mod_log(MOD_ID,"Studio attack %d slot %d power %d",step,c,f->studio_power);
                 }
+                f->motion=rules->count ? rules->action[step] : (PeStudioAttack){0};
+                f->motion_tick=0;
                 f->attack = c + 1;
                 f->blow_done = 0;
                 f->attacks_started++;
@@ -906,7 +946,16 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
     int i, r, c, n = 0, yaw, shade = 0x80;
     double cy, sy;
 
-    pe_enemy_pose(pack, f->anim, (int)f->frame, s_posed);
+    const PeStudioAttack *motion=&f->motion;
+    if (f->attack && motion->duration && core && core->hpAlive>0) {
+        int wind=motion->hit/2, tick=f->motion_tick;
+        double angle;
+        if (tick<=wind) angle=motion->wind*(double)tick/wind;
+        else if (tick<=motion->hit)
+            angle=motion->wind+(motion->strike-motion->wind)*(double)(tick-wind)/(motion->hit-wind);
+        else angle=motion->strike*(double)(motion->duration-tick)/(motion->duration-motion->hit);
+        pe_enemy_pose_rotated(pack,f->anim,(int)f->frame,s_posed,motion->bone,motion->axis,angle);
+    } else pe_enemy_pose(pack, f->anim, (int)f->frame, s_posed);
     yaw = (a->rot_y + pack->yaw) & 0xFFF;
     cy = cos(yaw * 2 * PE_PI / 4096.0);
     sy = sin(yaw * 2 * PE_PI / 4096.0);
