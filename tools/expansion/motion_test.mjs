@@ -36,3 +36,13 @@ sole.bones[0].offset=new Vector3();
 sole.vertices=[{point:new Vector3(0,17,0),first:0,second:255}];
 assert.equal(sample(sole,{frames:3,keys:[],ground:true},1)[1],-17);
 console.log('Perpendicular joint axes and ground correction passed');
+const {autoMap}=await import('./legs.mjs');
+function branchRig(points){
+ return {bones:points.map(([parent,x,y,z])=>({parent,rest:new Vector3(x,y,z)}))};
+}
+const branches=branchRig([[-1,0,0,0],[0,3,0,0],[0,-3,0,0],[0,0,0,4],[3,0,0,8]]);
+const swapped=branchRig([[-1,0,0,0],[0,0,0,4],[0,-3,0,0],[1,0,0,8],[0,3,0,0]]);
+assert.deepEqual(autoMap(branches,swapped),[0,4,2,1,3]);
+const helper=branchRig([[-1,0,0,0],[0,0,0,0],[1,3,0,0],[1,-3,0,0],[1,0,0,4],[4,0,0,8]]);
+assert.deepEqual(autoMap(branches,helper),[0,2,3,4,5]);
+console.log('Reordered branches and inserted helper passed');

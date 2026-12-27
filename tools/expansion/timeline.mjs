@@ -118,7 +118,8 @@ export function sample(r,t,f){
     result[1]=Math.max(-32768,Math.min(32767,result[1]-Math.round(floor)));
   }
   if(t.locks?.length){
-    if(!Array.isArray(t.locks)||t.locks.length>32||new Set(t.locks.map(l=>l.hip)).size!==t.locks.length||
+    if(!Array.isArray(t.locks)||t.locks.length>512||
+       t.locks.some((a,i)=>t.locks.some((b,j)=>j<i&&a.hip===b.hip&&a.start<=b.end&&b.start<=a.end))||
        t.locks.some(l=>l.end>=t.frames))throw Error('Check the foot lock intervals.');
     const refs=new Map();
     plant(r,result,t.locks,f,poseMatrices,i=>{
@@ -255,6 +256,7 @@ export function openTimeline(files,action,commit,donors=[]){
   length.onchange=()=>{
     stop();
     t.frames=Math.min(600,Math.max(3,...t.keys.map(k=>k.frame+1),Math.round(+length.value||3)));
+    if(t.locks)t.locks=t.locks.filter(l=>l.start<t.frames);
     for(const lock of t.locks||[]){
       lock.end=Math.min(lock.end,t.frames-1);lock.start=Math.min(lock.start,lock.end);
     }
@@ -292,7 +294,9 @@ export function openTimeline(files,action,commit,donors=[]){
         if(box.checked)t.locks.push(make(l));
         footUI();refresh();
       };
-      const lock=lockFor(l);if(!lock)continue;
+      const intervals=(t.locks||[]).filter(a=>a.hip===l.hip).sort((a,b)=>a.start-b.start);
+      if(!intervals.length)continue;
+      intervals.forEach((lock,index)=>{
       const group=document.createElement('div');group.className='row';row.append(group);
       for(const key of ['start','end','height']){
         const text=document.createElement('label'),input=document.createElement('input');
@@ -301,20 +305,37 @@ export function openTimeline(files,action,commit,donors=[]){
         input.onchange=()=>{
           const v=Math.round(+input.value||0);
           lock[key]=key==='height'?Math.min(1000,Math.max(-1000,v)):
-            Math.max(key==='end'?lock.start:0,Math.min(key==='start'?lock.end:t.frames-1,v));
+            Math.max(key==='end'?lock.start:(intervals[index-1]?.end??-1)+1,
+              Math.min(key==='start'?lock.end:(intervals[index+1]?.start??t.frames)-1,v));
           input.value=lock[key];refresh();
         };
       }
+      const remove=document.createElement('button');remove.textContent='Remove interval '+(index+1);
+      remove.onclick=()=>{stop();t.locks=t.locks.filter(a=>a!==lock);footUI();refresh()};
+      row.append(remove);
+      });
+      const add=document.createElement('button');add.textContent='Plant leg '+l.hip+' at playhead';
+      add.onclick=()=>{
+        stop();const start=+bar.value;
+        if(intervals.some(a=>start>=a.start&&start<=a.end)){
+          status.textContent='Move the playhead outside an existing interval first.';return;
+        }
+        t.locks.push({...make(l),start,end:(intervals.find(a=>a.start>start)?.start??t.frames)-1});
+        footUI();refresh();
+      };
+      row.append(add);
     }
   }
-  feet.querySelector('button').onclick=()=>{stop();t.locks=found.map(l=>lockFor(l)||make(l));footUI();refresh()};
+  feet.querySelector('button').onclick=()=>{
+    stop();t.locks??=[];for(const l of found)if(!lockFor(l))t.locks.push(make(l));footUI();refresh();
+  };
   feet.querySelector('input[type=file]').onchange=async ev=>{
     const file=ev.target.files[0];if(!file)return;
     try{
       stop();
       const [x,z,yaw]=Array.from(feet.querySelectorAll('details input[type=number]'),el=>+el.value);
-      const next=found.map(l=>({...lockFor(l)||make(l)}));
-      const points=found.map((l,i)=>contact(l,r,poseMatrices(r,sample(r,{...t,locks:null},next[i].start))));
+      const next=found.flatMap(l=>lockFor(l)?t.locks.filter(a=>a.hip===l.hip).map(a=>({...a})):[make(l)]);
+      const points=next.map(a=>contact(found.find(l=>l.hip===a.hip),r,poseMatrices(r,sample(r,{...t,locks:null},a.start))));
       const heights=await terrain(await file.arrayBuffer(),points,x,z,yaw);
       next.forEach((l,i)=>l.height=heights[i]);t.locks=next;
       footUI();refresh();status.textContent='Sampled '+next.length+' heights. Save the timeline to keep them.';

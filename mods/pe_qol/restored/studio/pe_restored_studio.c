@@ -195,10 +195,12 @@ static int read_field(FILE *file,int room,char *cursor) {
     int count;
     if (!parse_int(&cursor,&field.projection) || !parse_int(&cursor,&field.depth) ||
         !parse_int(&cursor,&field.x) || !parse_int(&cursor,&field.z) ||
-        !parse_int(&cursor,&count) || strcmp(cursor,"v1\n") ||
+        !parse_int(&cursor,&count) || (strcmp(cursor,"v1\n") && strcmp(cursor,"v2\n")) ||
         field.projection<200 || field.projection>800 || field.depth<1000 || field.depth>6000 ||
         field.x < -16000 || field.x>16000 || field.z < -16000 || field.z>16000 ||
         count<1 || count>PE_STUDIO_MESH_TRIANGLES) return 0;
+    int elevated=!strcmp(cursor,"v2\n");
+    StudioSurface surface[PE_STUDIO_MESH_TRIANGLES];
     PeStudioMeshFace faces[PE_STUDIO_MESH_TRIANGLES];
     for (int i=0;i<count;i++) {
         char line[128];
@@ -206,6 +208,12 @@ static int read_field(FILE *file,int room,char *cursor) {
         cursor=line;
         for (int j=0;j<3;j++)
             if (!parse_int(&cursor,&faces[i].point[j].x) || !parse_int(&cursor,&faces[i].point[j].z)) return 0;
+        if(elevated)for(int j=0;j<3;j++){
+            surface[i].x[j]=faces[i].point[j].x;
+            surface[i].z[j]=faces[i].point[j].z;
+            int *h=&surface[i].height[j];
+            if(!parse_int(&cursor,h)||*h < -1000||*h>1000)return 0;
+        }
         if (strcmp(cursor,"f\n")) return 0;
     }
     PeStudioMesh *mesh=calloc(1,sizeof *mesh);
@@ -221,6 +229,13 @@ static int read_field(FILE *file,int room,char *cursor) {
             if (signs==3) continue;
             field.face=i;
             field.floor=&mesh->db;
+            if(elevated){
+                field.surface=malloc(sizeof *surface*count);
+                if(!field.surface){free(mesh);return 0;}
+                memcpy(field.surface,surface,sizeof *surface*count);
+                field.surfaces=count;
+                pe_mod_log("pe_qol","Studio terrain M%d loaded %d triangles",room,count);
+            }
             fields[room]=field;
             floors[room]=mesh;
             return 1;
@@ -231,7 +246,7 @@ static int read_field(FILE *file,int room,char *cursor) {
 }
 static void studio_init(const char *mod, int *enabled) {
     const char *path=SDL_getenv("PE_STUDIO_NPCS");
-    for (int i=451;i<1000;i++) { free(floors[i]); floors[i]=NULL; }
+    for (int i=451;i<1000;i++) { free(fields[i].surface); free(floors[i]); floors[i]=NULL; }
     memset(fields,0,sizeof fields);
     pending_restore=tracking=0;
     pe_hook_add(PE_HOOK_SAVE_READ,story_loaded,NULL,PE_PRIORITY_NORMAL,mod);

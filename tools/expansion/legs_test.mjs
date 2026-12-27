@@ -50,3 +50,16 @@ if(process.argv[3]){
  fs.writeFileSync('Exchange-IK-Content.zip',zipSync({...content,...files}));
  fs.writeFileSync('Exchange-IK.json',JSON.stringify(project));
 }
+for(const [i,r] of rigs.entries()){
+ const t=structuredClone(project.enemies[i].script[0].timeline),a=t.locks[0];
+ a.end=9;t.locks.push({...a,start:21,end:35,height:8});
+ const second=legs(r).find(l=>l.hip===a.hip);
+ const middle=sample(r,t,15);
+ const free=sample(r,{...t,locks:t.locks.filter(l=>l.hip!==a.hip)},15);
+ assert.deepEqual(middle,free);
+ const on=contact(second,r,poseMatrices(r,sample(r,t,27)));
+ assert.ok(Math.abs(on.y+8)<.5);
+ t.locks.at(-1).start=9;
+ assert.throws(()=>sample(r,t,9),/interval/);
+}
+console.log('Separate contacts, release and overlap rejection passed');

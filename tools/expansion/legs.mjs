@@ -28,24 +28,42 @@ export function legs(r){
 
 export function autoMap(target,donor){
   const from=legs(donor),to=legs(target);
-  const map=target.bones.map((b,i)=>donor.bones[i]?.parent===b.parent?i:-1);
-  if(!from.length||!to.length)return map;
-  const same=target.bones.length===donor.bones.length;
+  const map=target.bones.map((_,i)=>i?-1:0);
+  if(target.bones.length===donor.bones.length && target.bones.every((b,i)=>
+    b.parent===donor.bones[i].parent&&b.rest.equals(donor.bones[i].rest)))return map.map((_,i)=>i);
   const reserved=new Set(from.flatMap(l=>l.path));
   const targets=new Set(to.flatMap(l=>l.path));
   const relative=(r,i)=>r.bones[i].rest.clone().sub(r.bones[0].rest);
-  for(let i=1;i<map.length;i++){
-    if(targets.has(i))continue;
-    if(same&&!reserved.has(map[i])&&map[i]>=0)continue;
-    map[i]=-1;
-    const p=relative(target,i).normalize();
-    let best=.65;
-    donor.bones.forEach((b,j)=>{
-      if(!j||reserved.has(j)||b.parent!==map[target.bones[i].parent])return;
-      const score=p.dot(relative(donor,j).normalize());
-      if(score>best){best=score;map[i]=j}
+  // Match geometry instead of array order. Look past zero-length helpers
+  // and reward branches that descend from the last matched parent.
+  function describe(r){
+    const extent=Math.max(1,...r.bones.map((_,i)=>relative(r,i).length()));
+    return r.bones.map((b,i)=>{
+      const ancestors=[];
+      for(let j=b.parent;j>=0;j=r.bones[j].parent)ancestors.push(j);
+      const v=i?b.rest.clone().sub(r.bones[b.parent].rest):new V();
+      return {ancestors,dir:v.normalize(),pos:relative(r,i).divideScalar(extent),
+        children:r.bones.filter(x=>x.parent===i).length};
     });
   }
+  const dest=describe(target),src=describe(donor),used=new Set();
+  for(let i=1;i<map.length;i++){
+    if(targets.has(i)&&from.length)continue;
+    const q=dest[i],parent=q.ancestors.map(k=>map[k]).find(k=>k>=0);
+    if(!q.dir.lengthSq())continue;
+    let best=1.15;
+    src.forEach((s,j)=>{
+      if(!j||used.has(j)||!s.dir.lengthSq()||(to.length&&reserved.has(j)))return;
+      if(q.pos.x*s.pos.x<-.001)return;
+      const skip=s.ancestors.indexOf(parent);
+      if(skip<0)return;
+      const score=q.dir.dot(s.dir)+q.pos.clone().normalize().dot(s.pos.clone().normalize())
+        -.36*q.pos.distanceTo(s.pos)-.09*Math.abs(q.children-s.children)-.12*skip;
+      if(score>best){best=score;map[i]=j}
+    });
+    if(map[i]>=0)used.add(map[i]);
+  }
+  if(!from.length)return map;
   for(const dst of to){
     const direction=relative(target,dst.hip).normalize();
     const score=l=>direction.dot(relative(donor,l.hip).normalize())+
@@ -92,11 +110,24 @@ export function plant(r,frame,locks,f,matrices,reference){
     drop=Math.max(drop,Math.min(a*.45,d.y-reach));
     active.push({l,h,k,end,target,a,b,ref});
   }
-  drop=Math.ceil(drop);
-  frame[1]=clamp(frame[1]+drop,-32768,32767);
+  // Project the shared root into each supporting leg's reach. A second
+  // plant after a long swing may require horizontal weight transfer.
+  const shift=new V(0,Math.ceil(drop),0);
+  for(let pass=0;pass<12;pass++){
+    let moved=false;
+    for(const {h,target,a,b} of active){
+      const d=target.clone().sub(h).sub(shift),excess=d.length()-(a+b-1);
+      if(excess>0.001){shift.add(d.setLength(excess));moved=true}
+    }
+    if(!moved)break;
+  }
+  shift.round();
+  const maxShift=Math.max(0,...active.map(e=>e.a+e.b));
+  shift.clampLength(0,maxShift).round();
+  shift.toArray().forEach((n,i)=>frame[i]=clamp(frame[i]+n,-32768,32767));
   for(const {l,h,k,end,target,a,b,ref} of active){
     const upper=k.clone().sub(h),lower=end.clone().sub(k);
-    h.y+=drop;
+    h.add(shift);
     const axis=target.clone().sub(h);
     if(axis.lengthSq()<1e-6)continue;
     const length=clamp(axis.length(),Math.abs(a-b)+.001,a+b-.001);

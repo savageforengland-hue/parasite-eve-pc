@@ -1,4 +1,4 @@
-import {roomViews} from "./views.mjs";
+import {roomViews,terrain} from "./views.mjs";
 import {openTimeline,bakeTimelines} from "./timeline.mjs";
 import { bakeActor } from "./actor.mjs";
 import { swap } from "./swap.mjs";
@@ -464,12 +464,16 @@ function fieldRows(room) {
   const mesh=room.walkTriangles;
   if (!mesh?.length || mesh.length>1024) throw Error(room.name+" • Draw a walk area with 3–18 corners.");
   const start=world(room,room,"Start");
-  const rows=[[room.nativeVirtual,2,room.lens,room.depth,start.x,start.z,mesh.length,"v1"].join("\t")];
+  const live=room.enemySurface;
+  const rows=[[room.nativeVirtual,2,room.lens,room.depth,start.x,start.z,mesh.length,live?"v2":"v1"].join("\t")];
   for (const tri of mesh) {
     const [a,b,c]=tri.map(q=>world(room,q));
     if ((b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x)>=0)
       throw Error(room.name+" • A floor triangle collapsed. Space corners farther apart.");
-    rows.push([a.x,a.z,b.x,b.z,c.x,c.z,"f"].join("\t"));
+    const heights=live?[a,b,c].map(q=>live[q.x+","+q.z]):[];
+    if(heights.some(h=>!Number.isInteger(h)||Math.abs(h)>1000))
+      throw Error("Re-sample enemy terrain after changing the floor or lens.");
+    rows.push([a.x,a.z,b.x,b.z,c.x,c.z,...heights,"f"].join("\t"));
   }
   return rows;
 }
@@ -2371,6 +2375,19 @@ function fieldView(mid, right) {
       }),
     );
     if(r.independent){
+      h(right,"Live enemy terrain");
+      hint(right,"Sample a floor-only GLB at walk mesh corners. Changes enemy rendering during play. Collision stays flat.");
+      btn(right,"Sample enemy terrain",()=>pick(".glb",async file=>{
+        const points=r.walkTriangles?.flat().map(p=>world(r,p));
+        if(!points?.length)throw Error("Draw a walk mesh first.");
+        const heights=await terrain(await file.arrayBuffer(),points,0,0,0);
+        edit(()=>{r.enemySurface=Object.fromEntries(points.map((q,i)=>[q.x+","+q.z,heights[i]]))});
+      }));
+      if(r.enemySurface){
+        const hs=Object.values(r.enemySurface);
+        hint(right,"Live surface · "+hs.length+" corners · "+Math.min(...hs)+" to "+Math.max(...hs)+" units");
+        btn(right,"Return to flat terrain",()=>edit(()=>delete r.enemySurface));
+      }
       h(right,"Cinematic views");
       btn(right,"Render four views from GLB",()=>pick(".glb",async file=>{
         const views=await roomViews(await file.arrayBuffer(),+r.lens,+r.depth);

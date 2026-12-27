@@ -1,8 +1,11 @@
 #ifndef PE_STUDIO_ROOM_H
 #define PE_STUDIO_ROOM_H
+#include "pe1/studio_height.h"
 typedef struct StudioField {
     struct CollisionDatabase *floor;
     int projection, depth, x, z, face;
+    StudioSurface *surface;
+    int surfaces;
     int angle; /* cinematic plate, quarter turns around the floor origin */
     int zoom, pan_x, pan_y; /* zoom above 100%, offset in native pixels */
 } StudioField;
