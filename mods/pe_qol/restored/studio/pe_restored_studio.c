@@ -343,7 +343,7 @@ static struct {
     uint32_t flags;
     const char *next;
     int delay, elapsed, duration;
-    int from[3], to[3];
+    int from[3], to[3], control[3], curved;
 } scene;
 
 static void camera_pose(int zoom,int x,int y) {
@@ -359,6 +359,20 @@ static void camera_pose(int zoom,int x,int y) {
     *g_GeomScroll.words.projectionDistance=lens;
     g_GeomScroll.state.position.screenOffsetX=160+x;
     g_GeomScroll.state.position.screenOffsetY=112+y;
+}
+
+static void camera_cut(int angle) {
+    if (!g_StudioField) return;
+    static const int cos90[]={1,0,-1,0}, sin90[]={0,1,0,-1};
+    int c=cos90[angle],s=sin90[angle];
+    GeomStateAddress address,base;
+    GEOM_STATE_OFFSET(address,base,entry_offset_1C,0);
+    GeomViewportGpuPrefix *v=&address.viewport->prefix.gpu;
+    v->half02=4096*c; v->half06=4096*s;
+    v->half08=2896*s; v->half0C=-2896*c;
+    v->half0E=-2896*s; v->half12=2896*c;
+    g_StudioField->angle=angle;
+    camera_pose(0,0,0);
 }
 
 static int studio_floor(int x,int z);
@@ -382,42 +396,63 @@ static int play_scene(int room) {
         double t=(double)++scene.elapsed/scene.duration;
         t=t*t*(3-2*t);
         int pose[3];
-        for (int i=0;i<3;i++) pose[i]=(int)(scene.from[i]+(scene.to[i]-scene.from[i])*t);
+        for (int i=0;i<3;i++) {
+            double v=scene.from[i]+(scene.to[i]-scene.from[i])*t;
+            if (scene.curved) v+=t*(1-t)*(2*scene.control[i]-scene.from[i]-scene.to[i]);
+            pose[i]=(int)v;
+        }
+        for(int i=1;i<=2;i++){
+            int limit=pose[0]*(i==1?160:112)/100;
+            if(abs(pose[i])>limit)pose[i]=pose[i]<0?-limit:limit;
+        }
         camera_pose(pose[0],pose[1],pose[2]);
         return 1;
     }
     if (scene.delay>0) { scene.delay--; return 1; }
-    if (!*scene.next) { camera_pose(0,0,0); scene.npc=NULL; return 1; }
+    if (!*scene.next) { camera_cut(0); scene.npc=NULL; return 1; }
     char line[1025];
     size_t len=strcspn(scene.next,"|");
     memcpy(line,scene.next,len);
     line[len]=0;
     scene.next+=len;
     if (*scene.next) scene.next++;
-    if (!strncmp(line,"/camera ",8) && g_StudioField) {
-        int zoom,x,y,frames;
+    if (g_StudioField && !strncmp(line,"/cut ",5) && line[5]>='0' && line[5]<='3' && !line[6]) {
+        camera_cut(line[5]-'0');
+        return 1;
+    }
+    int curved=!strncmp(line,"/curve ",7);
+    if ((curved || !strncmp(line,"/camera ",8)) && g_StudioField) {
+        int zoom,x,y,frames,offset=8;
+        if(curved){
+            int a,b,c,n=0;
+            if(sscanf(line+7,"%4d %4d %4d %n",&a,&b,&c,&n)!=3 || !n ||
+                a<100 || a>200 || abs(b)>(a-100)*160/100 || abs(c)>(a-100)*112/100)return 1;
+            scene.control[0]=a-100;scene.control[1]=b;scene.control[2]=c;
+            offset=7+n;
+        }
         char extra;
-        if (sscanf(line+8,"%4d %4d %4d %4d%c",&zoom,&x,&y,&frames,&extra)==4 &&
+        if (sscanf(line+offset,"%4d %4d %4d %4d%c",&zoom,&x,&y,&frames,&extra)==4 &&
             zoom>=100 && zoom<=200 && abs(x)<=(zoom-100)*160/100 &&
             abs(y)<=(zoom-100)*112/100 && frames>=1 && frames<=600) {
             scene.from[0]=g_StudioField->zoom;
             scene.from[1]=g_StudioField->pan_x;
             scene.from[2]=g_StudioField->pan_y;
             scene.to[0]=zoom-100; scene.to[1]=x; scene.to[2]=y;
+            scene.curved=curved;
             scene.duration=frames; scene.elapsed=0;
             pe_mod_log("pe_qol","Studio camera %d %d %d over %d",zoom,x,y,frames);
         }
         return 1;
     }
     if (!strncmp(line,"/arena ",7)) {
-        camera_pose(0,0,0);
+        camera_cut(0);
         const PeStudioFight *api=pe_service_get("studio_fight",1);
-        PeStudioSpawn team[3]={0};
+        PeStudioSpawn team[PE_STUDIO_FOES]={0};
         char *entry=line+7;
         int count=0, group=!strncmp(entry,"team ",5);
         if (group) entry+=5;
         scene.npc=NULL;
-        while (*entry && count<3) {
+        while (*entry && count<PE_STUDIO_FOES) {
             PeStudioSpawn *slot=&team[count];
             int n=0;
             if (sscanf(entry,"%6d %6d %n",&slot->x,&slot->z,&n)!=2 || !n ||
@@ -445,7 +480,7 @@ static int play_scene(int room) {
         return 1;
     }
     if (!strncmp(line,"/fight ",7)) {
-        camera_pose(0,0,0);
+        camera_cut(0);
         const PeStudioFight *api=pe_service_get("studio_fight",1);
         scene.npc=NULL;
         if (*scene.next || line[7]<'1' || line[7]>'3' || (line[8] && line[8]!=' ') ||
@@ -472,7 +507,7 @@ static int play_scene(int room) {
 
 static void studio_scene(int room) {
     memset(&scene,0,sizeof scene);
-    camera_pose(0,0,0);
+    camera_cut(0);
     start_tracking(room);
     for (int i=0;i<s_count;i++) {
         studio_actor_free(s_rows[i].actor);

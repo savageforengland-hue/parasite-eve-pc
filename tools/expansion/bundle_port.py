@@ -32,6 +32,10 @@ with zipfile.ZipFile(args.output, 'a', zipfile.ZIP_DEFLATED, compresslevel=2) as
     prefix = 'ExpansionStudio/Game/'
     z.write(args.port, prefix+binary)
     z.write(here/script, prefix+script)
+    if windows:
+        z.write(here/"Check-Six.cmd", prefix+"Check-Six.cmd")
+        for test in ["enemy_import_fights.py","studio_arena_fresh.py"]:
+            z.write(root/"tests"/test, prefix+"checks/"+test)
     for file in ['README.md', 'CHANGELOG.md', 'LICENSE.md', 'THIRD_PARTY_NOTICES.md',
                  'docs/MODS.md', 'docs/CODE_ORGANIZATION.md', 'mods/README.md']:
         z.write(root/file, prefix+file)

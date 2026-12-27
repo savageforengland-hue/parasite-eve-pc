@@ -5,7 +5,7 @@ disc,content,root=[Path(a).resolve() for a in sys.argv[1:4]]
 root.mkdir()
 os.environ.update(PE_STUDIO_FIELDS=str(content/'fields'),PE_STUDIO_ROOMS=str(content/'Studio-Rooms.tsv'),
                   PE_STUDIO_DOORS=str(content/'Studio-Doors.tsv'),PE_STUDIO_NPCS=str(content/'Studio-NPCs.tsv'),PE_STUDIO_ENEMIES=str(content/'Studio-Battles.tsv'))
-g=Game(Path('build/studio/addons/parasite-eve-pc').resolve(),str(disc),root/'play')
+g=Game(Path(os.environ.get('PE_STUDIO_TEST_EXE','build/studio/addons/parasite-eve-pc')).resolve(),str(disc),root/'play')
 try:
  g.ask('place 69992448 -344195072')
  g.press(CROSS,120)
@@ -19,7 +19,7 @@ try:
  if len(sys.argv)>4:
     assert len(battle['enemies'])==int(sys.argv[4]) and all(e['on_floor'] for e in battle['enemies'])
     g.adv(60)
-    g.raw(f'capture {root / "squad"}')
+    g.raw('capture ../squad')
  assert 'Studio story flags 00000001' not in (g.config/'pe_mods.log').read_text()
  for i in range(170):
     state=g.battle()

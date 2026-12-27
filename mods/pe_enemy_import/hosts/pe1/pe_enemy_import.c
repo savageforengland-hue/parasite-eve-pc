@@ -466,9 +466,9 @@ static void pe_begin_fight(int f) {
 
 static int studio_fight(const char *name, int count, const PeStudioSpawn *team,
                         void (*won)(unsigned), unsigned flags) {
-    if (count<1 || count>3 || pe_ready_fight()<0 ||
+    if (count<1 || count>(team?PE_STUDIO_FOES:3) || pe_ready_fight()<0 ||
         (g_ScriptVariableBank[PE_VAR_BATTLE_FLAGS] & PE_SKIP_BATTLES)) return 0;
-    int choices[3]={0};
+    int choices[PE_STUDIO_FOES]={0};
     for (int j=0;j<(team?count:1);j++) {
         const char *wanted=team ? team[j].name : name;
         if (!wanted) return 0;

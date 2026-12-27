@@ -1,6 +1,6 @@
 // Timeline values are corrections in local degrees or model units.
 // Preview and export share the same quantized samples.
-import {Euler,Matrix4,Vector3} from 'three';
+import {Quaternion,Euler,Matrix4,Vector3} from 'three';
 const view=b=>new DataView(b.buffer,b.byteOffset,b.byteLength);
 const tag=b=>String.fromCharCode(...b.subarray(0,4));
 const check=(ok,m)=>{if(!ok)throw Error(m)};
@@ -35,6 +35,41 @@ export function rig(files,slot){
   const source=(frame,k)=>s(a,12+2*(frame*stride+k));
   return {info,attack,bones,vertices,faces,source,stride,frames};
 }
+export function motionLayer(target,donor){
+  const frames=Math.min(600,Math.max(2,donor.frames));
+  const size=r=>Math.max(1,...r.bones.map(b=>b.rest.length()));
+  const rows=Array.from({length:frames},(_,f)=>Array.from(sample(donor,{frames,keys:[]},f)));
+  return {name:donor.info.name,rows,weight:65,fade:15,travel:false,scale:size(target)/size(donor),
+    parents:donor.bones.map(b=>b.parent),
+    map:target.bones.map((b,i)=>donor.bones[i]?.parent===b.parent?i:-1)};
+}
+function validateLayer(r,l){
+  const n=l.parents?.length;
+  check(Array.isArray(l.parents)&&n>0&&n<=32&&Array.isArray(l.map)&&l.map.length===r.bones.length&&
+    l.map.every(i=>Number.isInteger(i)&&i>=-1&&i<n)&&Array.isArray(l.rows)&&l.rows.length>=2&&l.rows.length<=600&&
+    l.rows.every(row=>Array.isArray(row)&&row.length===3*n+3&&row.every(x=>Number.isInteger(x)&&Math.abs(x)<=32768))&&
+    Number.isFinite(l.scale)&&l.scale>0&&Number.isFinite(l.weight)&&l.weight>=0&&l.weight<=100&&
+    Number.isFinite(l.fade)&&l.fade>=0&&l.fade<=50,'Invalid motion layer. Import the source again.');
+}
+function mixLayer(out,l,u){
+  const edge=l.fade?Math.min(1,Math.min(u,1-u)*100/l.fade):1;
+  const w=l.weight/100*edge*edge*(3-2*edge);
+  if(!w)return;
+  const pos=u*(l.rows.length-1),i=Math.floor(pos),a=l.rows[i],b=l.rows[i+1]||a;
+  const unit=Math.PI/2048,e=new Euler();
+  const q=(v,k)=>new Quaternion().setFromEuler(e.set(v[k]*unit,v[k+1]*unit,v[k+2]*unit,'XYZ'));
+  l.map.forEach((src,dst)=>{
+    if(src<0)return;
+    const k=3+3*dst,j=3+3*src;
+    const donor=q(a,j).slerp(q(b,j),pos-i);
+    e.setFromQuaternion(q(out,k).slerp(donor,w),'XYZ');
+    [e.x,e.y,e.z].forEach((v,d)=>out[k+d]=Math.round(v/unit));
+  });
+  if(l.travel)for(let k=0;k<3;k++){
+    const delta=(a[k]+(b[k]-a[k])*(pos-i)-l.rows[0][k])*l.scale;
+    out[k]=Math.max(-32768,Math.min(32767,Math.round(out[k]+w*delta)));
+  }
+}
 export function sample(r,t,f){
   const result=new Int16Array(r.stride);
   const at=f*(r.frames-1)/(t.frames-1),i=Math.floor(at),next=Math.min(i+1,r.frames-1);
@@ -42,6 +77,7 @@ export function sample(r,t,f){
     const start=r.source(i,k),diff=r.source(next,k)-start;
     result[k]=Math.round(start+(at-i)*(k<3?diff:diff-4096*Math.round(diff/4096)));
   }
+  if(t.layer)mixLayer(result,t.layer,f/(t.frames-1));
   for(let bone=-1;bone<r.bones.length;bone++){
     let left={frame:0,xyz:[0,0,0]},right={frame:t.frames-1,xyz:[0,0,0]};
     for(const key of t.keys){
@@ -63,6 +99,7 @@ export function bakeTimelines(files,actions){
   for(const action of actions){
     if(action.op!=='Attack'||!action.timeline)continue;
     const t=action.timeline,slot=action.nativeIndex,r=rig(files,slot);
+    if(t.layer)validateLayer(r,t.layer);
     check(!used.has(slot),'Use one timeline per native attack slot.');
     used.add(slot);
     check(Number.isInteger(t.frames)&&t.frames>=3&&t.frames<=600&&Number.isInteger(t.hit)&&t.hit>0&&t.hit<t.frames-1,
@@ -119,7 +156,7 @@ function draw(canvas,r,frame,selected,yaw){
     ctx.fillStyle=i===selected?'#ff6448':'#ffefd3';ctx.beginPath();ctx.arc(x,y,i===selected?6:2,0,Math.PI*2);ctx.fill();
   });
 }
-export function openTimeline(files,action,commit){
+export function openTimeline(files,action,commit,donors=[]){
   const r=rig(files,action.nativeIndex),fps=r.info.fps||30;
   r.height=Math.max(1,...r.vertices.map(v=>-v.point.y));
   const frames=Math.min(600,Math.max(3,r.frames));
@@ -190,5 +227,39 @@ export function openTimeline(files,action,commit){
   };
   get('#cancel').onclick=()=>dialog.close();
   dialog.onclose=()=>{stop();dialog.remove()};
+  const panel=document.createElement('details');
+  dialog.querySelector('section').append(panel);
+  panel.innerHTML='<summary>Blend and retarget motion</summary><label>Source attack<select></select></label><button>Load motion</button><div></div>';
+  const donor=panel.querySelector('select'),controls=panel.querySelector('div');
+  donors.forEach((d,i)=>donor.add(new Option(d.name,i)));
+  function layerUI(){
+    controls.replaceChildren();
+    const l=t.layer;if(!l)return;
+    validateLayer(r,l);
+    controls.innerHTML='<p></p><label>Blend %<input type="range" min="0" max="100"></label><label>Fade at each end %<input type="range" min="0" max="50"></label><label><input type="checkbox"> Add scaled root displacement</label><details><summary>Map target bones to source</summary></details><button>Remove motion</button>';
+    const [weight,fade,travel]=controls.querySelectorAll('input');
+    weight.value=l.weight;fade.value=l.fade;travel.checked=l.travel;
+    const update=()=>{
+      l.weight=+weight.value;l.fade=+fade.value;l.travel=travel.checked;
+      controls.querySelector('p').textContent=l.name+' · '+l.weight+'% blend · '+l.fade+'% fade';
+      refresh();
+    };
+    weight.oninput=fade.oninput=travel.onchange=update;
+    l.map.forEach((v,i)=>{
+      const label=document.createElement('label'),s=document.createElement('select');
+      label.textContent='Target '+i+' · parent '+r.bones[i].parent;
+      s.add(new Option('Keep original',-1));
+      l.parents.forEach((parent,j)=>s.add(new Option('Source '+j+' · parent '+parent,j)));
+      s.value=v;s.onchange=()=>{l.map[i]=+s.value;refresh()};
+      label.append(s);controls.querySelector('details').append(label);
+    });
+    controls.querySelector('button').onclick=()=>{delete t.layer;layerUI();refresh()};
+    update();
+  }
+  panel.querySelector('button').onclick=()=>{
+    try{stop();const d=donors[+donor.value];t.layer=motionLayer(r,rig(d.files(),d.slot));layerUI()}
+    catch(err){get('#message').textContent=err.message}
+  };
+  layerUI();
   dialog.showModal();refresh();
 }

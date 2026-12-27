@@ -499,12 +499,16 @@ async function nativeBackgroundFiles(required = true) {
   if (!rooms.length && required)
     throw Error("Import a background for a linked disc scene first.");
   for (const room of rooms) {
-    const ref = nativeRoomRef(room),
+    const base = nativeRoomRef(room);
+    for (let angle=0;angle<=(room.independent?3:0);angle++){
+    const src=angle?room.angles?.[angle]:room.bg;
+    if(!src)continue;
+    const ref={...base,camera:angle||base.camera},
       name = `M${String(ref.map).padStart(3, "0")}-C${String(ref.camera).padStart(3, "0")}.png`;
     if (files[name])
       throw Error("Two rooms target " + name + ". Export them separately.");
     const image = new Image();
-    image.src = room.bg;
+    image.src = src;
     await image.decode();
     const canvas = document.createElement("canvas");
     canvas.width = 320;
@@ -518,6 +522,7 @@ async function nativeBackgroundFiles(required = true) {
     );
     if (!png) throw Error("Could not create " + name);
     files[name] = new Uint8Array(await png.arrayBuffer());
+    }
   }
   return files;
 }
@@ -558,6 +563,14 @@ function nativeChoice(npc,room) {
     if (!lines.length || lines.join("|").length>1024 || lines.some(line=>{
       if (!/^[\x20-\x7e]{1,256}$/.test(line) || line.includes("|")) return true;
       if (!line.startsWith("/")) return false;
+      const cut=line.match(/^\/cut ([0-3])$/);
+      if(cut)return !room.independent || !(+cut[1]?room.angles?.[cut[1]]:room.bg);
+      const curve=line.match(/^\/curve (\d{3}) (-?\d{1,3}) (-?\d{1,3}) (\d{3}) (-?\d{1,3}) (-?\d{1,3}) (\d{1,3})$/);
+      if(curve){
+        const [,a,b,c,d,e,f,n]=curve.map(Number);
+        const valid=(z,x,y)=>z>=100 && z<=200 && Math.abs(x)*100<=(z-100)*160 && Math.abs(y)*100<=(z-100)*112;
+        return !room.independent || !valid(a,b,c) || !valid(d,e,f) || n<1 || n>600;
+      }
       const shot=line.match(/^\/camera (\d{3}) (-?\d{1,3}) (-?\d{1,3}) (\d{1,3})$/);
       if (shot) {
         const [,zoom,x,y,frames]=shot.map(Number);
@@ -566,7 +579,7 @@ function nativeChoice(npc,room) {
       }
       const command=line.match(/^\/(turn|wait) (\d{1,4})$/);
       return !command || Number(command[2])>4095;
-    })) throw Error(npc.name+" • Use 1–256 plain English characters per line, /turn or /wait with 0–4095. For independent rooms, use /camera 150 -30 0 45. Keep the picture inside the frame. No | characters. Maximum 1024 per branch.");
+    })) throw Error(npc.name+" • Use 1–256 plain English characters per line, /turn or /wait with 0–4095. For /cut 1–3 attach the matching angle in Room settings. For independent rooms, use /camera 150 -30 0 45. Keep the picture inside the frame. No | characters. Maximum 1024 per branch.");
     return lines.join("|");
   };
   const yes=branch(npc.yesScene);
@@ -581,7 +594,7 @@ function nativeChoice(npc,room) {
       if (room.independent && npc.localBattle) {
         const spots=new Set();
         const team=[{id:e.id,point:npc.battleSpawn},...(npc.allies||[])];
-        if (team.length>3) throw Error("An arena can hold three opponents.");
+        if (team.length>6) throw Error("An arena can hold six opponents.");
         const records=team.map(({id,point:q},i)=>{
           const name=p.enemies.find(x=>x.id===id)?.nativePack;
           if(!name || !/^[ -~]{1,31}$/.test(name) || name.includes("|"))
@@ -2356,6 +2369,18 @@ function fieldView(mid, right) {
         });
       }),
     );
+    if(r.independent){
+      h(right,"Cinematic views");
+      hint(right,"Import artwork for each direction at the same distance and 45° tilt. Use /cut 0 to return to the main view.");
+      for(let i=1;i<=3;i++){
+        const src=r.angles?.[i];
+        if(src){const thumb=$("img",right);thumb.src=src;thumb.style.width="100%";}
+        btn(right,(src?"Replace":"Add")+" /cut "+i+" · "+i*90+"°",()=>pick("image/png,image/jpeg,image/webp",async f=>{
+          const url=await data(f);edit(()=>{r.angles??={};r.angles[i]=url});
+        }));
+        if(src)btn(right,"Remove view "+i,()=>edit(()=>delete r.angles[i]));
+      }
+    }
     if (r.bg) btn(right, "Clear image", () => edit(() => (r.bg = "")));
     if (r.bg && (r.nativeSource || r.independent)) {
       btn(right, "Export native backgrounds", exportNativeBackgrounds);
@@ -2547,7 +2572,7 @@ function fieldView(mid, right) {
                   place(i+1);
                   btn(right,"Remove enemy "+(i+2),()=>edit(()=>{spawnPicking=null;obj.allies.splice(i,1);}));
                 });
-                if(obj.allies.length<2)btn(right,"Add opponent",()=>edit(()=>{
+                if(obj.allies.length<5)btn(right,"Add opponent",()=>edit(()=>{
                   obj.allies.push({id:obj.afterYesFight});
                   spawnSlot=obj.allies.length;spawnPicking=obj.id;routeEditing=null;
                 }));
@@ -2559,7 +2584,10 @@ function fieldView(mid, right) {
 
           }
           if(r.independent) {
-            hint(right,"Camera lines use zoom %, horizontal shift, vertical shift and frames. Zoom 100–200. A 30-frame move takes one second.");
+            hint(right,"Chain /camera lines to build a path. Use /cut 1, 2 or 3 for imported angles. Camera lines use zoom %, horizontal shift, vertical shift and frames. Zoom 100–200. A 30-frame move takes one second.");
+            btn(right,"Add curved opening shot",()=>edit(()=>{
+              obj.yesScene="/curve 180 70 -50 150 -30 0 45\n"+obj.yesScene;
+            }));
             btn(right,"Frame Yes scene with camera moves",()=>edit(()=>{
               obj.yesScene="/camera 150 -30 0 30\n"+obj.yesScene+"\n/camera 100 0 0 30";
             }));
@@ -3023,7 +3051,10 @@ function enemyLibrary(left, mid, right) {
       action.nativeIndex ??= 0;
       bounded(box, "Native attack slot (0–3)", action, "nativeIndex", 0, 3);
       if(enemy.packZip)btn(box,action.timeline?"Edit skeletal timeline":"Create skeletal timeline",()=>{
-        openTimeline(readPack(enemy.packZip).files,action,t=>edit(()=>{action.timeline=t;action.animateStrike=false;}));
+        openTimeline(readPack(enemy.packZip).files,action,t=>edit(()=>{action.timeline=t;action.animateStrike=false;}),
+          p.enemies.filter(e=>e.packZip).flatMap(e=>e.script.filter(a=>a.op==="Attack").map(a=>({
+            name:e.name+" / "+a.name+" (original clip)",files:()=>readPack(e.packZip).files,slot:a.nativeIndex
+          }))));
       });
       if(action.timeline) {
         hint(box,action.timeline.keys.length+" keys · "+action.timeline.frames+" frames · hit "+action.timeline.hit+" · applies to this slot");
