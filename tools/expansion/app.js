@@ -352,7 +352,8 @@ function issues() {
   }
   for (let a of p.rooms) {
     if (a.music && !p.sounds.some((x) => x.id === a.music))
-      errors.push(a.name + " • Missing ambience");
+      errors.push(a.name + " • Missing music");
+    if(a.ambience&&!p.sounds.some(x=>x.id===a.ambience))errors.push(a.name+" • Missing ambience");
     for (let o of a.objects) {
       let where = a.name + " / " + o.name + " • ";
       if (o.x < 0 || o.y < 0 || o.x > 960 || o.y > 540)
@@ -370,6 +371,11 @@ function issues() {
       if (o.kind === "Enemy" && !o.enemyId && o.hp <= 0)
         errors.push(where + "Invalid enemy HP");
       for (let e of o.events) {
+        const kind={MoveNPC:"NPC",Unlock:"Door",Battle:"Enemy"}[e.op];
+        if(kind&&!a.objects.some(x=>x.id===e.value&&x.kind===kind))errors.push(where+"Choose a "+kind);
+        if(e.op==="MoveNPC"&&(!Number.isFinite(e.x)||!Number.isFinite(e.y)||blocked(a,e.x,e.y)))errors.push(where+"Invalid NPC destination");
+        if(e.op==="Decision"&&(!e.value||!e.yes||!e.no||e.yes===e.no))errors.push(where+"Check the question and answers");
+        if(e.when&&!p.rooms.some(room=>room.objects.some(x=>x.events.some(d=>d.op==="Decision"&&[d.key+"/yes",d.key+"/no"].includes(e.when)))))errors.push(where+"Missing decision");
         if (e.op === "Require" && !supply.has(e.value))
           errors.push(where + "No source for " + e.value);
         if (
@@ -553,7 +559,7 @@ function storyPrefix(object) {
   for (const b of new TextEncoder().encode(JSON.stringify([p.start,names])))
     id=Math.imul(id^b,16777619)>>>0;
   const code=object.events.map(e=>{
-    if (!Object.hasOwn(commands,e.op)) throw Error(object.name+" • "+e.op+" is a Studio-only command. Use Flag, Require, Give or Take on native interactions.");
+    if (e.when || !Object.hasOwn(commands,e.op)) throw Error(object.name+" • "+e.op+" is a Studio-only command. Use Flag, Require, Give or Take on native interactions.");
     if (typeof e.value!=="string" || !e.value.trim() || e.value.trim()!==e.value)
       throw Error(object.name+" • Enter a flag name without leading or trailing spaces.");
     return commands[e.op]+String.fromCharCode(65+names.indexOf(e.value));
@@ -1419,7 +1425,7 @@ function render() {
     left = $("aside", main),
     mid = $("article", main),
     right = $("aside", main);
-  if(tab==="Field" || tab==="Enemies"){
+  if(["Field","Enemies","Events","Music","Sounds"].includes(tab)){
     main.classList.add("workbench");
     main.dataset.identity=identity;
     if(offsets) queueMicrotask(()=>Array.from(main.children,(c,i)=>{c.scrollTop=offsets[i];}));
@@ -2091,6 +2097,7 @@ function fieldView(mid, right) {
       let copy = structuredClone(r),
         refs = new Map([[r.id, id()]]);
       for (let o of copy.objects) refs.set(o.id, id());
+      copyDecisions(copy.objects);
       copy.id = refs.get(r.id);
       copy.name += " copy";
       if (copy.nativeVirtual) copy.nativeVirtual=freeNativeNumber();
@@ -2098,7 +2105,7 @@ function fieldView(mid, right) {
         o.id = refs.get(o.id);
         if (o.target === r.id) o.target = copy.id;
         for (let e of o.events)
-          if (["Walk", "Focus", "Go"].includes(e.op) && refs.has(e.value))
+          if (["Walk", "Focus", "Go","MoveNPC","Unlock","Battle"].includes(e.op) && refs.has(e.value))
             e.value = refs.get(e.value);
       }
       p.rooms.push(copy);
@@ -2331,7 +2338,14 @@ function fieldView(mid, right) {
     field(right, "Name", r, "name");
     field(right, "Chapter", r, "chapter");
     field(right, "Floor tint", r, "tint", "color");
-    field(right, "Ambience", r, "music", none(p.sounds));
+    field(right, "Room music", r, "music", none(p.sounds));
+    field(right, "Ambience", r, "ambience", none(p.sounds));
+    if(r.music||r.ambience){
+      let stop;
+      btn(right,"Preview room mix",()=>{stop?.(); stop=roomAudio(r)});
+      btn(right,"Stop mix",()=>stop?.());
+      cleanup.push(()=>stop?.());
+    }
     h(right, "Room number and camera");
     const virtualEnabled = !!r.nativeVirtual;
     const toggle = $("label", right, "Use a separate room number");
@@ -2690,6 +2704,7 @@ function fieldView(mid, right) {
   btn(right, "Duplicate", () =>
     edit(() => {
       obj = { ...structuredClone(obj), id: id(), x: Math.min(940, obj.x + 45) };
+      copyDecisions([obj]);
       r.objects.push(obj);
     }),
   );
@@ -2704,7 +2719,24 @@ function fieldView(mid, right) {
     "danger",
   );
 }
+function copyDecisions(objects){
+  const events=objects.flatMap(o=>o.events),keys=new Map();
+  for(const e of events)if(e.op==="Decision"){
+    const key=id();
+    for(const answer of ["yes","no"])keys.set(e.key+"/"+answer,key+"/"+answer);
+    e.key=key;
+  }
+  for(const e of events)if(keys.has(e.when))e.when=keys.get(e.when);
+}
 function events(mid, right) {
+  const tools=row(mid);
+  btn(tools,"＋ Room entry",()=>edit(()=>{
+    obj=entity("Event","On entry "+(1+r.objects.filter(x=>x.enter).length),r.x,r.y);
+    obj.enter=true;
+    r.objects.push(obj);
+  }),"primary");
+  btn(tools,"▶ Test room",()=>start(r.id));
+  hint(mid,"Studio playtest • Room entries run on the first visit. Other sequences start on interaction. Native export only supports the marked story commands.");
   $("h2", mid, obj?.name || "Choose an object");
   if (!obj || obj.kind === "Wall") {
     hint(mid, "Select an interactive object or add one in Field.");
@@ -2716,8 +2748,24 @@ function events(mid, right) {
   );
   if (obj.nativeDoor || obj.nativeDonor)
     hint(mid,"Native story • Flag or Give sets a story flag. Require checks it. Take clears it. Use the same spelling on each object. A failed check cancels the whole interaction. Other commands work only in Studio.");
+  if(obj.kind==="Event"){
+    field(mid,"Sequence name",obj,"name");
+    field(mid,"Run on first room entry",obj,"enter");
+  }
+  if(obj.kind==="Door"){
+    obj.locked??=false;
+    field(mid,"Locked until an Unlock step (Studio)",obj,"locked");
+  }
+  const targets=kind=>r.objects.filter(x=>x.kind===kind);
+  const decisions=p.rooms.flatMap(room=>room.objects.flatMap(o=>o.events.filter(e=>e.op==="Decision").flatMap(e=>
+    ["yes","no"].map(k=>({id:e.key+"/"+k,name:room.name+" · "+(e.value||"Question")+" → "+e[k]})))));
+  const titles={Choice:"Yes or stop",Decision:"Dialogue choice",MoveNPC:"Move NPC",Battle:"Start battle",Unlock:"Unlock door",Give:"Give item",Focus:"Camera focus",Say:"Dialogue",Walk:"Move player",Sound:"Play audio",Go:"Change room",Flag:"Set flag"};
   let list = obj.events,
     inputs = {
+      Decision:"Question",
+      MoveNPC:"NPC",
+      Battle:"Enemy in this room",
+      Unlock:"Door in this room",
       Choice: "Ask a yes/no question (No exits)",
       Say: "Dialogue",
       Require: "Item or flag",
@@ -2736,17 +2784,24 @@ function events(mid, right) {
   for (let [i, s] of list.entries()) {
     let box = card(mid),
       line = row(box);
-    $("strong", line, i + 1 + "  " + s.op, "grow");
+    $("strong", line, i + 1 + "  " + (titles[s.op]||s.op), "grow");
     for (let delta of [-1, 1])
       btn(line, delta > 0 ? "↓" : "↑", () =>
         edit(() => list.splice(i + delta, 0, ...list.splice(i, 1))),
       ).disabled = !list[i + delta];
     btn(line, "Remove", () => edit(() => list.splice(i, 1)));
-    field(
+    if(!obj.nativeDoor&&!obj.nativeDonor&&(decisions.some(x=>!x.id.startsWith(s.key+"/"))||s.when)){
+      s.when??="";
+      field(box,"Run if",s,"when",[{id:"",name:"Always"},...decisions.filter(x=>!x.id.startsWith(s.key+"/"))]);
+    }
+    const control=field(
       box,
       inputs[s.op],
       s,
       "value",
+      s.op==="MoveNPC"?none(targets("NPC")):
+      s.op==="Battle"?none(targets("Enemy")):
+      s.op==="Unlock"?none(targets("Door")):
       s.op === "Go"
         ? none(p.rooms)
         : ["Focus", "Walk"].includes(s.op)
@@ -2757,6 +2812,29 @@ function events(mid, right) {
               ? "textblock"
               : null,
     );
+    if(s.op==="Decision"){
+      field(box,"First answer",s,"yes");
+      field(box,"Second answer",s,"no");
+      hint(box,"This answer is saved. Choose it under Run if on later steps, including in other rooms.");
+    }
+    if(s.op==="MoveNPC"){
+      field(box,"Destination X",s,"x");
+      field(box,"Destination Y",s,"y");
+      const pick=$("select",box);
+      pick.setAttribute("aria-label","Copy marker position");
+      pick.add(new Option("Copy marker position…",""));
+      for(const x of r.objects)pick.add(new Option(x.name,x.id));
+      pick.onchange=()=>{const x=r.objects.find(x=>x.id===pick.value);if(x)edit(()=>{s.x=x.x;s.y=x.y})};
+      if(blocked(r,s.x,s.y))hint(box,"Destination outside the walkable area.");
+    }
+    if(s.op==="Unlock"){
+      const door=r.objects.find(x=>x.id===s.value);
+      if(door){door.locked??=false;field(box,"Start this door locked (Studio)",door,"locked")}
+    }
+    if(s.op==="Give"&&p.items.length){
+      const names=$("datalist",box);names.id="items-"+i;control.setAttribute("list",names.id);
+      for(const x of p.items)names.append(new Option(x.name,x.name));
+    }
   }
   const native = obj.nativeDoor || obj.nativeDonor;
   if (native) {
@@ -2770,18 +2848,27 @@ function events(mid, right) {
     }
     try { storyPrefix(obj); } catch (error) { hint(mid,error.message); }
   }
-  h(right,native?"Native commands":"Add a command");
-  for (let op of native ? ["Flag","Give","Require","Take"] : Object.keys(inputs))
-    btn(right, "＋ " + op, () =>
-      edit(() =>
-        list.push({
-          op,
-          value:
-            op === "Heal" ? 10 : op === "Wait" ? 1 : op === "Fade" ? 100 : "",
-        }),
-      ),
-    );
-  btn(right, "▶ Test room", () => start(r.id), "primary");
+  const groups=native?[["Native commands",["Flag","Give","Require","Take"]]]:[
+    ["Conversation",["Say","Decision","Choice"]],
+    ["Action",["MoveNPC","Walk","Battle","Unlock","Go"]],
+    ["Progress",["Give","Take","Require","Flag","Heal","End"]],
+    ["Cutscene",["Focus","Sound","Wait","Fade"]]
+  ];
+  function append(...steps){
+    edit(()=>list.push(...steps));
+    queueMicrotask(()=>document.querySelector("article .card:last-child")?.scrollIntoView({block:"nearest"}));
+  }
+  if(!native)btn(right,"＋ Cutscene",()=>append(
+    {op:"Focus",value:targets("NPC")[0]?.id||obj.id},
+    {op:"Say",value:""},{op:"Wait",value:1},{op:"Focus",value:""}));
+  for(const [title,ops] of groups){
+    h(right,title);
+    for(const op of ops)btn(right,"＋ "+(native?op:titles[op]||op),()=>append({
+      op,value:({Heal:10,Wait:1,Fade:100})[op]??"",
+      ...(op==="Decision"?{key:id(),yes:"Yes",no:"No"}:{}),
+      ...(op==="MoveNPC"?{x:r.x,y:r.y}:{})
+    }));
+  }
 }
 function nativeContentView(left, mid, right) {
   h(left, "Game content");
@@ -3324,68 +3411,76 @@ function library(left, mid, right) {
   );
 }
 
-let ctx;
-function sound(a) {
-  if (!a) return () => {};
-  ctx ??= new AudioContext();
+let ctx, lastClip, decoded;
+function decodeClip(a){
+  ctx??=new AudioContext();
+  if(lastClip!==a.src||!decoded){
+    decoded=ctx.decodeAudioData(awaitBytes(a.src));
+    lastClip=a.src;
+  }
+  return decoded;
+}
+function roomAudio(room){
+  const stops=[...new Set([room.music,room.ambience])].filter(Boolean)
+    .map(id=>sound(p.sounds.find(x=>x.id===id)));
+  return ()=>stops.forEach(stop=>stop());
+}
+function sound(a){
+  if(!a)return ()=>{};
+  ctx??=new AudioContext();
   ctx.resume();
-  let gain = ctx.createGain();
-  gain.gain.value = Math.min(1, Math.max(0, a.volume / 100));
-  gain.connect(ctx.destination);
-  let stopped = false,
-    handle,
-    source;
-  if (a.notes) {
-    let step = 0,
-      dt = 15 / Math.max(30, Math.min(300, a.bpm));
-    function tick() {
-      for (let j = 0; j < 8; j++)
-        if (a.notes[j * 16 + step]) {
-          let osc = ctx.createOscillator(),
-            env = ctx.createGain();
-          osc.frequency.value = [523, 494, 440, 392, 349, 330, 294, 262][j];
-          osc.type = a.wave;
-          osc.connect(env);
-          env.connect(gain);
-          env.gain.value = 0.18;
-          env.gain.exponentialRampToValueAtTime(
-            0.0001,
-            ctx.currentTime + dt * 1.8,
-          );
-          osc.start();
-          osc.stop(ctx.currentTime + dt * 2);
-        }
-      step = (step + 1) % 16;
-      if (step || a.loop) handle = setTimeout(tick, dt * 1000);
-    }
-    tick();
-  } else
-    ctx
-      .decodeAudioData(awaitBytes(a.src))
-      .then((buf) => {
-        if (stopped) return;
-        source = ctx.createBufferSource();
-        source.buffer = buf;
-        source.playbackRate.value = Math.max(0.05, a.rate / 100);
-        source.loop = a.loop;
-        source.loopStart = Math.max(0, a.from);
-        source.loopEnd = a.to || buf.duration;
-        source.connect(gain);
-        if (a.loop) source.start(0, source.loopStart);
-        else
-          source.start(
-            0,
-            source.loopStart,
-            Math.max(0.01, source.loopEnd - source.loopStart),
-          );
-      })
-      .catch(() => tip("Unable to decode audio"));
-  return () => {
-    stopped = true;
-    clearTimeout(handle);
-    source?.stop();
-    gain.disconnect();
+  let stopped=false,source;
+  mixBuffer(a).then(buffer=>{
+    if(stopped)return;
+    source=ctx.createBufferSource();
+    source.buffer=buffer;
+    source.loop=!!a.loop;
+    source.connect(ctx.destination);
+    source.start();
+  }).catch(e=>{if(!stopped)tip(e.message)});
+  return ()=>{stopped=true;source?.stop();source?.disconnect()};
+}
+async function waveform(mid,a){
+  const label=hint(mid,"Reading waveform…");
+  let buffer;
+  try{buffer=await decodeClip(a)}catch{label.textContent="Cannot read this recording. Try PCM WAV.";return}
+  if(!mid.isConnected)return;
+  const cv=$("canvas",mid),g=cv.getContext("2d"),w=cv.width=1200;
+  cv.height=240;
+  cv.style.cursor="crosshair";
+  cv.setAttribute("aria-label","Drag to select audio or use Start and End in settings");
+  g.fillStyle="#161616";g.fillRect(0,0,w,240);
+  const channels=Array.from({length:buffer.numberOfChannels},(_,c)=>buffer.getChannelData(c));
+  g.fillStyle="#77ccb7";
+  for(let i=0;i<w;i++){
+    let peak=0;
+    for(const data of channels)
+      for(let j=Math.floor(i*buffer.length/w);j<(i+1)*buffer.length/w;j++)peak=Math.max(peak,Math.abs(data[j]));
+    g.fillRect(i,120-peak*114,1,Math.max(1,peak*228));
+  }
+  const base=g.getImageData(0,0,w,240),duration=buffer.duration;
+  function show(start,end){
+    g.putImageData(base,0,0);
+    const x=start*w/duration,y=end*w/duration;
+    g.fillStyle="#090909bc";g.fillRect(0,0,x,240);g.fillRect(y,0,w-y,240);
+    g.strokeStyle="#ffb273";g.lineWidth=4;g.strokeRect(x,0,y-x,240);
+    label.textContent=start.toFixed(3)+" – "+end.toFixed(3)+" s   /   "+duration.toFixed(3)+" s   ·   "+buffer.numberOfChannels+" ch   ·   "+buffer.sampleRate+" Hz decoded";
+  }
+  const reset=()=>show(a.from||0,a.to||duration);
+  reset();
+  const time=e=>Math.min(1,Math.max(0,(e.clientX-cv.getBoundingClientRect().left)/cv.clientWidth))*duration;
+  let start;
+  cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);start=time(e)};
+  cv.onpointermove=e=>{if(start!=null)show(Math.min(start,time(e)),Math.max(start,time(e)))};
+  cv.onpointercancel=()=>{start=null;reset()};
+  cv.onpointerup=e=>{
+    if(start==null)return;
+    const from=Math.min(start,time(e)),to=Math.max(start,time(e));start=null;
+    if(to-from<0.005)return reset();
+    edit(()=>Object.assign(a,{from,to}));
   };
+  hint(mid,"Drag across the waveform to trim. The original recording stays intact.");
+  btn(mid,"Use full recording",()=>edit(()=>Object.assign(a,{from:0,to:0})));
 }
 function audioView(mid, right, a) {
   let stop = () => {},
@@ -3443,16 +3538,20 @@ function audioView(mid, right, a) {
     field(right, "Speed / pitch %", a, "rate");
     field(right, "Start (seconds)", a, "from");
     field(right, "End (0 = full length)", a, "to");
-    let audio = $("audio", mid);
-    audio.controls = true;
-    audio.src = a.src;
-    hint(
-      mid,
-      "The audio strip plays the original. Preview applies your changes.",
-    );
-    cleanup.push(() => audio.pause());
+    waveform(mid,a);
   }
-  hint(right, "Choose this track in Room settings or add a Sound event.");
+  a.fadeIn??=0;a.fadeOut??=0;
+  for(const [name,key] of [["Fade in (seconds)","fadeIn"],["Fade out (seconds)","fadeOut"]]){
+    const input=field(right,name,a,key);input.min=0;input.step=0.05;
+  }
+  h(right,"Studio room mix");
+  hint(right,r.name);
+  for(const [key,name] of [["music","music"],["ambience","ambience"]]){
+    const used=r[key]===a.id;
+    btn(right,(used?"Remove from ":"Use as ")+name,()=>edit(()=>{r[key]=used?"":a.id}));
+  }
+  btn(bar,"Room mix",()=>{stop();stop=roomAudio(r)});
+  hint(right,"Preview and Save WAV use the same edits. Add a Play audio step in Story → Events for timed effects. Room audio runs in Studio playtests only.");
 }
 async function modelView(mid, right, a, portrait = false) {
   let disposed = false,
@@ -3640,6 +3739,7 @@ function start(roomId) {
       p.items.filter((i) => i.type === "Medicine").map((i) => i.name),
     ),
     done: new Set(),
+    decisions:{}, unlocked:[],
     seen: new Set(),
     roomId,
   };
@@ -3703,8 +3803,7 @@ function playView() {
       render();
     }),
   );
-  let music = sound(p.sounds.find((x) => x.id === a.music));
-  cleanup.push(music);
+  cleanup.push(roomAudio(a));
   function status() {
     stats.textContent =
       "HP " +
@@ -3778,6 +3877,10 @@ function playView() {
     if (busy) return;
     busy = true;
     keys.clear();
+    state.decisions??={};state.unlocked??=[];
+    if(o.kind==="Door"&&o.locked&&!state.unlocked.includes(o.id)){
+      await prompt("Locked",["Back"]);return idle();
+    }
     const enemyDef =
       o.kind === "Enemy" ? p.enemies.find((e) => e.id === o.enemyId) : null;
     if (o.kind === "Enemy" && o.enemyId && !enemyDef) {
@@ -3801,8 +3904,24 @@ function playView() {
       portrait = preview;
     }
     for (let s of o.events) {
+      if(s.when&&!Object.values(state.decisions).includes(s.when))continue;
       let v = s.value;
       switch (s.op) {
+        case "Decision":{
+          if(!s.yes||!s.no||s.yes===s.no){await prompt("Use two distinct answers.",["Back"]);return idle()}
+          const answer=await prompt(v,[s.yes,s.no]);
+          state.decisions[s.key]=s.key+"/"+(answer===s.yes?"yes":"no");
+          break;
+        }
+        case "Unlock":
+          if(!state.unlocked.includes(v))state.unlocked.push(v);
+          break;
+        case "Battle":{
+          const enemy=a.objects.find(x=>x.kind==="Enemy"&&x.id===v);
+          if(!enemy){await prompt("Choose an enemy first.",["Back"]);return idle()}
+          if(!state.done.has(v)&&!await fight(enemy))return idle();
+          paint();break;
+        }
         case "Choice":
           if ((await prompt(v, ["Yes", "No"])) === "No") return idle();
           break;
@@ -3834,7 +3953,7 @@ function playView() {
           await new Promise((resolve) => (wait = setTimeout(resolve, 360)));
           break;
         case "Focus": {
-          let target = a.objects.find((x) => x.id === v);
+          let target = state.npcPositions[v] || a.objects.find((x) => x.id === v);
           cv.style.transformOrigin = target
             ? target.x / 9.6 + "% " + target.y / 5.4 + "%"
             : "center";
@@ -3842,18 +3961,21 @@ function playView() {
           await new Promise((resolve) => (wait = setTimeout(resolve, 360)));
           break;
         }
+        case "MoveNPC":
         case "Walk": {
-          let target = a.objects.find((x) => x.id === v);
-          if (!target) break;
-          let x = state.x,
-            y = state.y,
+          const moving=s.op==="MoveNPC";
+          let target=moving?s:a.objects.find(x=>x.id===v);
+          const actor=moving?state.npcPositions[v]:state;
+          if(!target||!actor||![target.x,target.y].every(Number.isFinite)||target.x<0||target.x>960||target.y<0||target.y>540){await prompt("Missing movement target.",["Back"]);return idle()}
+          let x = actor.x,
+            y = actor.y,
             steps = Math.ceil(Math.hypot(target.x - x, target.y - y) / 4);
           for (let i = 1; i <= steps; i++) {
             let nx = x + ((target.x - x) * i) / steps,
               ny = y + ((target.y - y) * i) / steps;
-            if (blocked(a, nx, ny)) break;
-            state.x = nx;
-            state.y = ny;
+            if (blocked(a, nx, ny)){await prompt("Walk blocked. Check the route.",["Back"]);return idle()}
+            actor.x = nx;
+            actor.y = ny;
             paint();
             await new Promise((resolve) => (wait = setTimeout(resolve, 16)));
           }
@@ -3880,7 +4002,12 @@ function playView() {
       state.done.add(o.id);
       await prompt("Collected " + o.name, ["Continue"]);
     }
-    if (o.kind === "Enemy") {
+    if (o.kind === "Enemy") await fight(o);
+    idle();
+  }
+  async function fight(o){
+      const enemyDef=p.enemies.find(e=>e.id===o.enemyId);
+      if(o.enemyId&&!enemyDef){await prompt("Missing enemy definition.",["Back"]);return false}
       let power = (t) =>
           Math.max(
             0,
@@ -3900,7 +4027,7 @@ function playView() {
             ...(med ? ["Heal"] : []),
             "Retreat",
           ]);
-        if (choice === "Retreat") return idle();
+        if (choice === "Retreat") return false;
         if (choice === "Heal") {
           state.bag.delete(med.name);
           state.hp = Math.min(state.hp + med.power, p.health);
@@ -3947,8 +4074,7 @@ function playView() {
       await prompt("Won" + (reward ? " · Received " + reward : ""), [
         "Continue",
       ]);
-    }
-    idle();
+    return true;
   }
   let keydown = (e) => {
       if (busy) return;
@@ -4066,14 +4192,13 @@ window.addEventListener("beforeunload", (e) => {
 });
 render();
 
-async function renderAudio(a) {
+async function mixBuffer(a) {
   let rate = 44100,
     buf,
     secs;
   if (a.notes) secs = 240 / Math.max(30, Math.min(300, a.bpm));
   else {
-    ctx ??= new AudioContext();
-    buf = await ctx.decodeAudioData(awaitBytes(a.src));
+    buf = await decodeClip(a);
     secs =
       (Math.min(buf.duration, a.to || buf.duration) - Math.max(0, a.from)) /
       Math.max(0.05, a.rate / 100);
@@ -4107,7 +4232,18 @@ async function renderAudio(a) {
       osc.start(t);
       osc.stop(t + secs / 8);
     });
-  let result = await offline.startRendering(),
+  const result=await offline.startRendering();
+  const attack=Math.min(result.length,Math.round(rate*(a.fadeIn||0)));
+  const release=Math.min(result.length,Math.round(rate*(a.fadeOut||0)));
+  for(let c=0;c<2;c++){
+    const samples=result.getChannelData(c);
+    for(let i=0;i<attack;i++)samples[i]*=i/attack;
+    for(let i=0;i<release;i++)samples[samples.length-1-i]*=i/release;
+  }
+  return result;
+}
+async function renderAudio(a){
+  const result=await mixBuffer(a),rate=result.sampleRate,
     length = result.length * 4,
     bytes = new Uint8Array(44 + length),
     view = new DataView(bytes.buffer);

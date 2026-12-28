@@ -1,6 +1,27 @@
-# Expansion Studio 0.22.0 • Offline desktop preview
+# Expansion Studio 0.23.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
+
+## A choice that opens an exit
+
+1. In **Field**, add an NPC, an enemy and a door. Set the door's destination. Place the exit away from the NPC's stopping point. For this exercise use a door without existing item requirements.
+2. Open **Story → Events**. Select your room and click **＋ Room entry**. This creates a sequence that runs on the first visit. To start on interaction instead, select an existing object in the left column.
+3. Add **Dialogue choice**. Ask “Help the passenger?” and name the answers “Help” and “Leave”. Studio remembers which answer the player chose.
+4. Add **Move NPC**, choose the passenger and enter X and Y or copy a marker position. The NPC moves in a straight line. Check that the entire path is walkable. A patrol resumes afterwards.
+5. Add **Cutscene** to insert camera focus, dialogue, a pause and a camera reset. Select the speaker and fill in the line. Add **Play audio** and use the arrows to position it before the dialogue.
+6. Add **Start battle** and select the enemy. Add **Give item** and enter “Pass”. Add **Unlock door**, select the exit and tick **Start this door locked**. This lock is independent of any other door requirements.
+7. On each step meant only for the Help branch, set **Run if** to the Help answer. Leave shared steps on **Always**. You can use an earlier answer in another room. A retreat ends the sequence before the reward. First-entry events run once, so use an interactable event for a retryable fight.
+8. Press **Test room** and try each answer. After winning, use **Save progress** to preserve the answer, item and door state. Project Save stores the design separately.
+
+## Sound and music
+
+Import your own recording under **Assets → Sounds** or **Assets → Music**. Drag across its waveform to select a range. Adjust volume, playback speed and fades in seconds. **Preview** plays the edited clip. **Save WAV** renders a single pass in 44.1 kHz stereo, up to ten minutes. **Use full recording** resets the trim.
+
+Choose **Use as music** or **Use as ambience** for the current room. Enable Loop on tracks that should repeat. **Room mix** previews both together. Use non-looping recordings for short event sounds.
+
+## Where it runs
+
+These sequences and room audio run in Studio playtests. Native PC game export still supports the existing Flag, Give, Require and Take story commands on supported interactions. Studio decisions, scripted battles, door locks, cutscene steps and custom room audio do not transfer to the PC game.
 
 ## Find your way around
 
@@ -119,7 +140,7 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Exchange Station · Expansion Studio 0.22.0
+# Exchange Station · Expansion Studio 0.23.0
 
 ## Play the example
 
