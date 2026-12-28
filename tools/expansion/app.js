@@ -1,3 +1,4 @@
+import {menus,inspector} from './menus.mjs';
 import {roomViews,terrain} from "./views.mjs";
 import {openTimeline,bakeTimelines} from "./timeline.mjs";
 import { bakeActor } from "./actor.mjs";
@@ -1121,7 +1122,7 @@ function chooseDisc(progress) {
 }
 function gate(missing) {
   let panel = $("article", app, null, "gate");
-  $("i", panel, "EXPANSION STUDIO   /   0.15.0");
+  $("i", panel, "EXPANSION STUDIO   /   0.22.0");
   $("h1", panel, packed ? p.title : "Open your game disc");
   hint(
     panel,
@@ -1405,35 +1406,15 @@ function render() {
       exportZip();
   });
   btn(bar, "▶ Playtest", () => start(p.start), "primary");
-  let nav = $("nav", app),
-    tabs = [
-      "Disc scenes",
-      "Field",
-      "Dialogue",
-      "Live scene",
-      "Events",
-      "Campaign",
-      "Game content",
-      "Models",
-      "Enemies",
-      "Music",
-      "Sounds",
-      "Equipment",
-      "Calls",
-    ];
-  tabs.forEach((t) =>
-    btn(
-      nav,
-      t,
-      () => {
-        if (t === "Dialogue")
-          return openDialogue(tab === "Disc scenes" ? null : r.source);
-        tab = t;
-        render();
-      },
-      t === tab ? "active" : "",
-    ),
-  );
+  const nav=$("nav",app);
+  nav.setAttribute("aria-label","Studio workspaces");
+  menus({app,bar,nav,tab,btn,$,cleanup,rooms:p.rooms,
+    go(t){
+      if(t==="Dialogue")return openDialogue(tab==="Disc scenes"?null:r.source);
+      tab=t;render();
+    },
+    jump(room,item){r=room;obj=item;tab="Field";render()}
+  });
   let main = $("main", app),
     left = $("aside", main),
     mid = $("article", main),
@@ -1464,7 +1445,7 @@ function render() {
       card,
     });
   if (tab === "Disc scenes") return libraryScenes(left, mid, right);
-  if (tab === "Enemies") return enemyLibrary(left, mid, right);
+  if (tab === "Enemies") {enemyLibrary(left, mid, right);inspector(right,"Enemies");return;}
   if (tab === "Game content") return nativeContentView(left, mid, right);
   if (tab === "Live scene")
     return liveScene({
@@ -1491,6 +1472,14 @@ function render() {
     });
   if (["Field", "Events", "Campaign"].includes(tab)) {
     h(left, "Campaign rooms");
+    const roomFilter=p.rooms.length>5?$("input",left):null;
+    if(roomFilter){
+      roomFilter.type="search";roomFilter.placeholder="Filter rooms";
+      roomFilter.setAttribute("aria-label","Filter rooms");
+      roomFilter.oninput=()=>left.querySelectorAll("[data-room]").forEach(b=>{
+        b.hidden=!b.dataset.room.includes(roomFilter.value.toLowerCase().trim());
+      });
+    }
     for (let a of p.rooms)
       btn(
         left,
@@ -1501,7 +1490,7 @@ function render() {
           render();
         },
         r === a ? "active" : "",
-      );
+      ).dataset.room=(a.name+" "+(a.nativeVirtual||"")).toLowerCase();
     btn(left, "＋ Add room", () =>
       edit(() => {
         let entry =
@@ -1563,6 +1552,7 @@ function render() {
     }
     if (tab === "Events") return events(mid, right);
     fieldView(mid, right);
+    inspector(right,"Field/"+(obj?.kind||"Room"));
     return;
   }
   library(left, mid, right);
@@ -2342,7 +2332,7 @@ function fieldView(mid, right) {
     field(right, "Chapter", r, "chapter");
     field(right, "Floor tint", r, "tint", "color");
     field(right, "Ambience", r, "music", none(p.sounds));
-    h(right, "Separate native room (experimental)");
+    h(right, "Room number and camera");
     const virtualEnabled = !!r.nativeVirtual;
     const toggle = $("label", right, "Use a separate room number");
     const check = $("input", toggle); check.type="checkbox"; check.checked=virtualEnabled;
@@ -2362,6 +2352,7 @@ function fieldView(mid, right) {
       } else hint(right, "Choose a disc template and import a background. This experimental room has its own number and Studio content, but uses the template’s camera, collision and original scripts. Test only with a disposable save.");
     }
 
+    h(right,"Background");
     btn(right, "Import background", () =>
       pick("image/png,image/jpeg,image/webp", async (f) => {
         let src = await data(f);
@@ -2374,6 +2365,14 @@ function fieldView(mid, right) {
         });
       }),
     );
+    if (r.bg) btn(right, "Clear image", () => edit(() => (r.bg = "")));
+    if (r.bg && (r.nativeSource || r.independent)) {
+      btn(right, "Export native backgrounds", exportNativeBackgrounds);
+      hint(
+        right,
+        r.independent ? "Independent field · " + (r.walkTriangles?.length || 0) + " triangles" : `Native target M${String(nativeRoomRef(r).map).padStart(3, "0")} · camera ${r.nativeSource.camera + 1}. Native collision and scripts remain those of the original room.`,
+      );
+    }
     if(r.independent){
       h(right,"Live terrain");
       hint(right,"Sample a floor-only GLB at walk mesh corners. The player follows the surface. Imported enemies bend their legs on slopes.");
@@ -2404,14 +2403,6 @@ function fieldView(mid, right) {
         }));
         if(src)btn(right,"Remove view "+i,()=>edit(()=>delete r.angles[i]));
       }
-    }
-    if (r.bg) btn(right, "Clear image", () => edit(() => (r.bg = "")));
-    if (r.bg && (r.nativeSource || r.independent)) {
-      btn(right, "Export native backgrounds", exportNativeBackgrounds);
-      hint(
-        right,
-        r.independent ? "Independent field · " + (r.walkTriangles?.length || 0) + " triangles" : `Native target M${String(nativeRoomRef(r).map).padStart(3, "0")} · camera ${r.nativeSource.camera + 1}. Native collision and scripts remain those of the original room.`,
-      );
     }
     if (p.rooms.length > 1)
       btn(
@@ -2511,12 +2502,14 @@ function fieldView(mid, right) {
       field(right, "Run once on first room entry", obj, "enter");
     }
     if (obj.kind === "NPC") {
+  h(right,"Model and dialogue");
       field(right, "NPC model", obj, "model", none(p.models),()=>{obj.npcClip=0;render();});
       obj.dialogue ??= "";
       field(right, "Dialogue", obj, "dialogue", "textblock");
       obj.npcClip ??= 0;
       const asset = p.models.find((m) => m.id === obj.model);
       if (asset) npcClipOptions(right, asset, obj);
+  h(right,"Walking route");
       obj.walkSpeed ??= 60;
       const speedInput = field(
         right,
@@ -2572,6 +2565,7 @@ function fieldView(mid, right) {
           field(right,"Question (26 characters)",obj,"prompt");
           field(right,"Yes · run Events and play",obj,"yesScene","textblock");
           field(right,"No · play without changes",obj,"noScene","textblock");
+  h(right,"Battle and opponents");
           obj.afterYesFight ??= "";
           field(right,"Battle after Yes",obj,"afterYesFight",[
             {id:"",name:"No battle"},{id:"disc",name:"M030 · two rats"},
@@ -2608,6 +2602,7 @@ function fieldView(mid, right) {
 
           }
           if(r.independent) {
+  h(right,"Camera moves");
             hint(right,"Chain /camera lines to build a path. Use /cut 1, 2 or 3 for imported angles. Camera lines use zoom %, horizontal shift, vertical shift and frames. Zoom 100–200. A 30-frame move takes one second.");
             btn(right,"Add curved opening shot",()=>edit(()=>{
               obj.yesScene="/curve 180 70 -50 150 -30 0 45\n"+obj.yesScene;
@@ -2618,6 +2613,7 @@ function fieldView(mid, right) {
           }
           hint(right,"One subtitle per line. Use /turn 2048 to face the opposite of yaw 0 or /wait 30 for one second. Requirements apply before the question. These scenes replace regular dialogue in game.");
         }
+  h(right,"Placement and facing");
         if(obj.nativeDonor==="custom"){
           obj.nativeHeight??=420;
           field(right,"Model height (50–2000)",obj,"nativeHeight");
@@ -2688,8 +2684,9 @@ function fieldView(mid, right) {
     btn(right, "Edit events (" + obj.events.length + ")", () => {
       tab = "Events";
       render();
-    });
+    }).dataset.standalone="yes";
   }
+  h(right,"Object actions");
   btn(right, "Duplicate", () =>
     edit(() => {
       obj = { ...structuredClone(obj), id: id(), x: Math.min(940, obj.x + 45) };
@@ -2997,6 +2994,7 @@ function enemyLibrary(left, mid, right) {
     edit(()=>{enemy.packZip=url;enemy.nativePack=pack.name;});
   }));
   if(enemy.packZip)btn(right,"Detach pack files",()=>edit(()=>delete enemy.packZip));
+  h(right,"Combat behavior");
   enemy.overrideBehavior ??= false;
   field(right,"Override pack behavior",enemy,"overrideBehavior");
   if (enemy.overrideBehavior) {
@@ -3017,6 +3015,7 @@ function enemyLibrary(left, mid, right) {
     right,
     "Choose this enemy from a room marker to use the same definition in that encounter.",
   );
+  h(right,"Manage enemy");
   btn(right, "Duplicate enemy", () =>
     edit(() => {
       const copy = structuredClone(enemy);
@@ -3431,7 +3430,8 @@ function audioView(mid, right, a) {
             mark();
             a.notes[k] = +!a.notes[k];
             b.classList.toggle("active");
-            app.querySelector("header button:nth-of-type(4)").disabled = false;
+            app.querySelector('[data-command="↶"]').disabled=false;
+            app.querySelector('[data-command="↷"]').disabled=true;
           },
           a.notes[k] ? "active" : "",
         );
@@ -4028,6 +4028,8 @@ function playView() {
 }
 window.addEventListener("keydown", (e) => {
   if (
+    e.defaultPrevented ||
+    e.target.closest(".drop") ||
     game ||
     packed ||
     document.querySelector("dialog[open]") ||

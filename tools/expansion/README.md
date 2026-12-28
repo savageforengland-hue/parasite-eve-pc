@@ -1,6 +1,20 @@
-# Expansion Studio 0.21.0 • Offline desktop preview
+# Expansion Studio 0.22.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
+
+## Find your way around
+
+Use **Field** to draw walking areas and place objects. Select an NPC and expand **Walking route**, **Battle and opponents** or **Camera moves**. Studio remembers open sections for the session.
+
+- **Dialogue** edits disc text. For a custom NPC, open **Field** and expand **Model and dialogue**.
+- **Enemies** opens combat and animation tools.
+- **Scenes** contains disc scenes, campaign settings and the live scene connection.
+- **Story** contains events and calls.
+- **Assets** contains models, music, sounds and equipment.
+- **Game content** checks and installs changes. Press Ctrl+Shift+G to open it.
+- **Project** includes draft recovery (Ctrl+Shift+O) and ZIP export (Ctrl+Shift+E).
+
+Press **Ctrl+K** and type a room, object, workspace or setting in the current view. Use the arrow keys and Enter to choose a result. Settings results take you to the control so you can review it before making changes. Escape closes the menu.
 
 ## Open a real scene
 
@@ -105,7 +119,7 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Exchange Station · Expansion Studio 0.21.0
+# Exchange Station · Expansion Studio 0.22.0
 
 ## Play the example
 

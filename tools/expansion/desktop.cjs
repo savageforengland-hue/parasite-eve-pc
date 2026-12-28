@@ -137,7 +137,8 @@ app.whenReady().then(() => {
           command("New", "CmdOrCtrl+N", "New"),
           command("Open…", "CmdOrCtrl+O", "Open"),
           command("Save as…", "CmdOrCtrl+S", "Save"),
-          command("Export ZIP…", "CmdOrCtrl+Shift+E", "Export ZIP"),
+          command("Recover draft…", "CmdOrCtrl+Shift+O", "Drafts"),
+          command("Export project ZIP…", "CmdOrCtrl+Shift+E", "Export ZIP"),
           { type: "separator" },
           { role: "quit" },
         ],
@@ -146,6 +147,8 @@ app.whenReady().then(() => {
       {
         label: "View",
         submenu: [
+          command("Find tools and rooms…", "CmdOrCtrl+K", "Find"),
+          { type: "separator" },
           { role: "resetZoom" },
           { role: "zoomIn" },
           { role: "zoomOut" },
@@ -155,6 +158,7 @@ app.whenReady().then(() => {
       {
         label: "Test",
         submenu: [
+          command("Game content…", "CmdOrCtrl+Shift+G", "Game content"),
           command("Play campaign", "F5", "▶ Playtest"),
           command("Stop", "Escape", "Stop test"),
         ],

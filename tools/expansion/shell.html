@@ -269,6 +269,50 @@
       }
       @media(max-width:940px) { main { grid-template-columns:175px minmax(0,1fr); } }
       @media(max-width:620px) { main { display:block; } }
+      header {padding:10px 16px;border-bottom:1px solid #453f38;flex-wrap:nowrap}
+      header i {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+      header button {white-space:nowrap}
+      header [data-command="↶"],header [data-command="↷"] {font-size:18px;padding:3px 9px}
+      nav {gap:2px;padding:0 12px;background:#191a19;box-shadow:0 2px 8px #0003}
+      nav>button,nav summary {font:600 13px/1.4 "Segoe UI",sans-serif;padding:12px 13px;color:#cac6be;border-bottom:2px solid transparent}
+      summary {cursor:pointer}
+      summary:focus-visible {outline:2px solid #efbd80;outline-offset:-2px}
+      .drop {position:relative}
+      .drop summary,.inspector>summary {list-style:none}
+      .drop summary::after,.inspector>summary::after {content:"⌄";color:#cc9b83;margin-left:8px}
+      .drop[open]>summary,.drop summary:hover,.drop summary.active {background:#342a26;border-color:#d4806b;color:#fff1df}
+      .flyout {position:absolute;top:100%;z-index:100;width:258px;padding:6px;background:#262624;border:1px solid #665446;box-shadow:0 14px 28px #0009}
+      .flyout button,.matches button {width:100%;text-align:left;padding:10px 12px;border:0;border-radius:3px;background:transparent;font-size:14px}
+      .flyout small {display:block;margin-top:3px;font-weight:400;font-size:12px}
+      kbd {font:11px/1.5 system-ui;color:#b7b5ae;padding:1px 5px;border:1px solid #55554f;border-radius:4px;white-space:nowrap}
+      .flyout kbd {float:right}
+      nav .finder {margin-left:auto;display:flex;align-items:center;gap:14px;padding:5px 8px;background:#262725;border:1px solid #484842;border-radius:4px}
+      .palette {width:min(590px,94vw);padding:14px;border-radius:8px;box-shadow:0 16px 60px #000b}
+      .palette input {min-width:0;width:auto;background:#151715;font-size:15px}
+      .matches {max-height:50vh;overflow:auto;margin-top:10px}
+      .matches button {display:flex;align-items:center;justify-content:space-between;gap:12px;overflow-wrap:anywhere}
+      .matches small {font-weight:400;text-align:right}
+      .matches .chosen,.flyout button:focus-visible {background:#58352c;color:#ffefdd}
+      .inspector {border-top:1px solid #46433d;padding-bottom:3px}
+      .inspector>summary {display:flex;justify-content:space-between;padding:11px 2px;color:#e7dfcf;font-weight:600;font-size:14px}
+      .inspector[open]>summary {color:#efac94}
+      .inspector[open]>summary::after {transform:rotate(180deg)}
+      .inspector>summary:hover {color:#ffd1aa}
+      .inspector>button {display:block;width:100%;margin-bottom:6px;text-align:left;white-space:normal}
+      .inspector p {font-size:12px;line-height:1.55}
+      .inspector label {margin:5px 0 12px}
+      main.workbench aside {padding:14px}
+      main.workbench aside h3:first-child {margin-top:4px}
+      main.workbench article {padding:16px}
+      main.workbench article h2 {margin:0 0 4px}
+      main.workbench aside:first-child button[data-room] {border:0;border-left:3px solid transparent;background:transparent;margin-bottom:1px}
+      main.workbench aside:first-child button[data-room]:hover,main.workbench aside:first-child button[data-room].active {background:#382e29;border-left-color:#cf7e68}
+      aside input[type=search] {width:100%;margin-bottom:8px}
+      button.danger {color:#efa896;border-color:#68483f;margin-top:12px}
+      @media(min-width:941px){main.workbench {height:calc(100dvh - 103px);min-height:0}}
+      @media(max-width:1120px){nav>button,nav summary {padding:11px 8px}header strong{font-size:14px}header button{padding:7px 9px}}
+      @media(max-width:940px){nav .finder kbd,header small{display:none}nav>button,nav summary {padding:10px 6px;font-size:12px}main>aside:last-child {grid-column:1/-1}}
+      @media(max-width:700px){header {flex-wrap:wrap}nav .finder{margin-left:0}.flyout{width:min(250px,90vw)}}
     </style>
   </head>
   <body>
