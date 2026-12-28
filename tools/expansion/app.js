@@ -1,3 +1,4 @@
+import {compileStory,legacyNames,simpleStory} from "./story.mjs";
 import {menus,inspector} from './menus.mjs';
 import {roomViews,terrain} from "./views.mjs";
 import {openTimeline,bakeTimelines} from "./timeline.mjs";
@@ -541,6 +542,14 @@ async function nativeBackgroundFiles(required = true) {
 async function exportNativeBackgrounds() {
   const files = await nativeBackgroundFiles();
   const rooms = nativeRoomsText();
+  const {clips,script}=compileStory(p,world);
+  if(script)files["Studio-Story.tsv"]=strToU8(script);
+  let total=0;
+  for(const [track,n] of clips){
+    const wav=await renderAudio(track);
+    if((total+=wav.length)>128*1024*1024)throw Error("Trim the room recordings to 128 MB combined.");
+    files["audio/A"+String(n).padStart(3,"0")+".wav"]=wav;
+  }
   if (rooms) files["Studio-Rooms.tsv"] = strToU8(rooms);
   files["README.txt"] = strToU8(
     "Copy the PNG files to Game/Studio-Content/fields. Copy Studio-Rooms.tsv, if present, to Game/Studio-Content. Run Game/Start-Live. Only independent rooms replace camera, collision and scene tasks.\n",
@@ -550,9 +559,7 @@ async function exportNativeBackgrounds() {
 function storyPrefix(object) {
   if (!object.events?.length) return "";
   const commands={Require:"?",Give:"+",Flag:"+",Take:"-"};
-  const names=[...new Set(p.rooms.flatMap(room=>room.objects)
-    .filter(o=>(o.kind==="Door" && o.nativeDoor)||(o.kind==="NPC" && o.nativeDonor))
-    .flatMap(o=>o.events.map(e=>e.value)))].sort();
+  const names=legacyNames(p);
   if (names.length>32) throw Error("Use up to 32 different native story flags.");
   if (object.events.length>16) throw Error(object.name+" has more than 16 native commands.");
   let id=2166136261;
@@ -669,7 +676,7 @@ function nativeNpcsText(required = true) {
       if (!Array.isArray(route) || route.length > 16 || route.some((q) =>
         !q || ![q.x,q.z].every(Number.isInteger) || [q.x,q.z].some((n) => n < -32768 || n > 32767)))
         throw Error(npc.name + " has an invalid native route. Pick up to 16 floor points.");
-      rows.push(storyPrefix(npc)+
+      rows.push((room.independent&&!simpleStory(npc)?"":storyPrefix(npc))+
         [
           ref.map,
           npc.nativeAllViews ? -1 : ref.camera,
@@ -741,7 +748,7 @@ function nativeDoorsText(required = true) {
         door.nativeRadius < 1 || door.nativeRadius > 2000 || door.nativeDestination < 1 || door.nativeDestination > 999 || door.nativeDestination === ref.map ||
         (door.nativeDestination>450 && !p.rooms.some(r => r.nativeVirtual===door.nativeDestination)))
       throw Error(door.name + " needs a native floor position, radius and a different existing map or Studio room (1–999).");
-    rows.push(storyPrefix(door)+[ref.map,door.nativeAllViews ? -1 : ref.camera,door.nativeX,door.nativeY,door.nativeZ,door.nativeRadius,door.nativeDestination].join("\t"));
+    rows.push((room.independent&&(door.locked||!simpleStory(door))?"":storyPrefix(door))+[ref.map,door.nativeAllViews ? -1 : ref.camera,door.nativeX,door.nativeY,door.nativeZ,door.nativeRadius,door.nativeDestination].join("\t"));
   }
   if (rows.length > 128) throw Error("Native exit files can contain at most 128 exits.");
   if (!rows.length && required) throw Error("Enable a native exit and choose its position first.");
@@ -866,6 +873,14 @@ async function gameContentFiles() {
     if(pack.name!==e.nativePack)throw Error("Restore the original pack name for "+e.name);
     for(const [path,bytes] of Object.entries(pack.files))files["foes/E"+String(i).padStart(3,"0")+"/"+path]=bytes;
   }
+  const {clips,script}=compileStory(p,world);
+  if(script)files["Studio-Story.tsv"]=strToU8(script);
+  let total=0;
+  for(const [track,n] of clips){
+    const wav=await renderAudio(track);
+    if((total+=wav.length)>128*1024*1024)throw Error("Trim the room recordings to 128 MB combined.");
+    files["audio/A"+String(n).padStart(3,"0")+".wav"]=wav;
+  }
   if (rooms) files["Studio-Rooms.tsv"] = strToU8(rooms);
   if (npcs) files["Studio-NPCs.tsv"] = strToU8(npcs);
   if (doors) files["Studio-Doors.tsv"] = strToU8(doors);
@@ -873,7 +888,7 @@ async function gameContentFiles() {
   if (!Object.keys(files).length)
     throw Error("Choose a native background, NPC, exit or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. Keep the actors folder beside Studio-NPCs.tsv for imported models. Disc NPCs use their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nKeep the foes directory beside Studio-Battles.tsv for attached enemy packs. Other packs must be installed separately. Attack, Heal and Wait actions are exported. Wait skips one charged turn. For scene battles choose Yes at the NPC prompt. Leave random battles enabled.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Use the 0.24 game for independent-room scripts and audio. Keep Studio-Story.tsv and audio together. Story items are saved flags, not game equipment. Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. Keep the actors folder beside Studio-NPCs.tsv for imported models. Disc NPCs use their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nKeep the foes directory beside Studio-Battles.tsv for attached enemy packs. Other packs must be installed separately. Attack, Heal and Wait actions are exported. Wait skips one charged turn. For scene battles choose Yes at the NPC prompt. Leave random battles enabled.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -2736,7 +2751,7 @@ function events(mid, right) {
     r.objects.push(obj);
   }),"primary");
   btn(tools,"▶ Test room",()=>start(r.id));
-  hint(mid,"Studio playtest • Room entries run on the first visit. Other sequences start on interaction. Native export only supports the marked story commands.");
+  hint(mid,"Studio playtest • Room entries run on the first visit. Other sequences start on interaction. Independent rooms support native sequences in Game content. Use native NPCs and doors.");
   $("h2", mid, obj?.name || "Choose an object");
   if (!obj || obj.kind === "Wall") {
     hint(mid, "Select an interactive object or add one in Field.");
@@ -2746,15 +2761,16 @@ function events(mid, right) {
     mid,
     "Commands run in order before the object’s default action. Require stops the sequence if an item or flag is missing.",
   );
-  if (obj.nativeDoor || obj.nativeDonor)
+  if (!r.independent && (obj.nativeDoor || obj.nativeDonor))
     hint(mid,"Native story • Flag or Give sets a story flag. Require checks it. Take clears it. Use the same spelling on each object. A failed check cancels the whole interaction. Other commands work only in Studio.");
+  if(r.independent)hint(mid,"Game content • Questions up to 26 characters, answers up to 12. Choose native models and exits in Field. Use plain English text.");
   if(obj.kind==="Event"){
     field(mid,"Sequence name",obj,"name");
     field(mid,"Run on first room entry",obj,"enter");
   }
   if(obj.kind==="Door"){
     obj.locked??=false;
-    field(mid,"Locked until an Unlock step (Studio)",obj,"locked");
+    field(mid,"Locked until an Unlock step",obj,"locked");
   }
   const targets=kind=>r.objects.filter(x=>x.kind===kind);
   const decisions=p.rooms.flatMap(room=>room.objects.flatMap(o=>o.events.filter(e=>e.op==="Decision").flatMap(e=>
@@ -2790,7 +2806,7 @@ function events(mid, right) {
         edit(() => list.splice(i + delta, 0, ...list.splice(i, 1))),
       ).disabled = !list[i + delta];
     btn(line, "Remove", () => edit(() => list.splice(i, 1)));
-    if(!obj.nativeDoor&&!obj.nativeDonor&&(decisions.some(x=>!x.id.startsWith(s.key+"/"))||s.when)){
+    if((r.independent||(!obj.nativeDoor&&!obj.nativeDonor))&&(decisions.some(x=>!x.id.startsWith(s.key+"/"))||s.when)){
       s.when??="";
       field(box,"Run if",s,"when",[{id:"",name:"Always"},...decisions.filter(x=>!x.id.startsWith(s.key+"/"))]);
     }
@@ -2829,14 +2845,14 @@ function events(mid, right) {
     }
     if(s.op==="Unlock"){
       const door=r.objects.find(x=>x.id===s.value);
-      if(door){door.locked??=false;field(box,"Start this door locked (Studio)",door,"locked")}
+      if(door){door.locked??=false;field(box,"Start this door locked",door,"locked")}
     }
     if(s.op==="Give"&&p.items.length){
       const names=$("datalist",box);names.id="items-"+i;control.setAttribute("list",names.id);
       for(const x of p.items)names.append(new Option(x.name,x.name));
     }
   }
-  const native = obj.nativeDoor || obj.nativeDonor;
+  const native = !r.independent && (obj.nativeDoor || obj.nativeDonor);
   if (native) {
     const flags=new Set(p.rooms.flatMap(room=>room.objects)
       .filter(o=>o.nativeDoor || o.nativeDonor)
@@ -2886,7 +2902,9 @@ function nativeContentView(left, mid, right) {
   const enemies = p.enemies.filter((a) => a.nativePack).length;
   const doors = p.rooms.flatMap(a => a.objects).filter(a => a.kind === "Door" && a.nativeDoor).length;
   const problems = [];
+  let exported;
   for (const check of [
+    () => {exported=compileStory(p,world)},
     () => nativeRoomsText(),
     () => nativeNpcsText(false),
     () => nativeDoorsText(false),
@@ -2918,6 +2936,16 @@ function nativeContentView(left, mid, right) {
     $("strong", warning, "Before installing");
     for (const message of problems) $("p", warning, message, "danger");
   }
+  const visual=card(mid);
+  $("strong",visual,"Visual events and audio");
+  const scripted=p.rooms.filter(a=>a.independent).flatMap(a=>a.objects)
+    .filter(o=>o.events.length&&(!(o.nativeDonor||o.nativeDoor)||!simpleStory(o)||o.locked));
+  if(exported)hint(visual,scripted.length+" visual sequences · "+exported.clips.size+" recordings");
+  hint(visual,"Requires the 0.24 game. Story items are saved keys. Native battles need an enemy pack. Fade darkens the background.");
+  const skipped=p.rooms.filter(a=>!a.independent&&(a.music||a.ambience||a.objects.some(o=>o.events.length&&!o.nativeDoor&&!o.nativeDonor)));
+  if(skipped.length)hint(visual,"Only independent rooms export visual events and recordings. Check "+skipped.map(a=>a.name).join(", ")+".");
+  const editTools=row(visual);
+  for(const dest of ["Events","Music","Sounds"])btn(editTools,dest,()=>{tab=dest;render()});
   for (const [title, detail, label, target] of [
     [
       "Separate room numbers · " + studioRooms,
@@ -3551,7 +3579,7 @@ function audioView(mid, right, a) {
     btn(right,(used?"Remove from ":"Use as ")+name,()=>edit(()=>{r[key]=used?"":a.id}));
   }
   btn(bar,"Room mix",()=>{stop();stop=roomAudio(r)});
-  hint(right,"Preview and Save WAV use the same edits. Add a Play audio step in Story → Events for timed effects. Room audio runs in Studio playtests only.");
+  hint(right,"Preview and Save WAV use the same edits. Add a Play audio step in Story → Events for timed effects. Game content exports audio for independent rooms.");
 }
 async function modelView(mid, right, a, portrait = false) {
   let disposed = false,

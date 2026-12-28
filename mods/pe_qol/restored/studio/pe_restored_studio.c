@@ -244,6 +244,7 @@ static int read_field(FILE *file,int room,char *cursor) {
     free(mesh);
     return 0;
 }
+static void program_load(void);
 static void studio_init(const char *mod, int *enabled) {
     const char *path=SDL_getenv("PE_STUDIO_NPCS");
     for (int i=451;i<1000;i++) { free(fields[i].surface); free(floors[i]); floors[i]=NULL; }
@@ -251,6 +252,7 @@ static void studio_init(const char *mod, int *enabled) {
     pending_restore=tracking=0;
     pe_hook_add(PE_HOOK_SAVE_READ,story_loaded,NULL,PE_PRIORITY_NORMAL,mod);
     schema=0;
+    program_load();
     registered=pe_save_register_conditional(&story_record)==0;
     s_module_enabled=enabled;
     s_count=0; s_door_count=0;
@@ -520,7 +522,9 @@ static int play_scene(int room) {
     return 1;
 }
 
+#include "pe_studio_program.h"
 static void studio_scene(int room) {
+    program_scene(room);
     memset(&scene,0,sizeof scene);
     camera_cut(0);
     start_tracking(room);
@@ -568,7 +572,7 @@ static int studio_floor(int x, int z) {
 }
 static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
     (void)y;
-    if (play_scene(room)) return;
+    if (play_scene(room)||program_tick(room,pressed,x,z)) return;
     if (tracking && room==tracking && g_PlayerEntity) {
         progress.x=x;
         progress.z=z;
@@ -598,6 +602,7 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
             int index=0;
             while (index<s_count && (s_rows[index].room!=room || s_rows[index].handle!=handle)) index++;
             uint32_t flags;
+            if (index<s_count && program_trigger(room,"npc",index+1))return;
             if (index==s_count || !prepare_story(&npc_story[index],&flags)) return;
             StudioNpc *speaker=&s_rows[index];
             if (*speaker->prompt) {
@@ -619,6 +624,7 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
         for (int i=0;i<s_door_count;i++) {
             PeStudioDoor *door=&s_doors[i];
             if (!pe_studio_door_near(door,room,(int)g_GeomScroll.state.position.groupSelect,x,z)) continue;
+            if(program_trigger(room,"door",i+1))return;
             uint32_t token=pe_studio_door_token(door->target,g_Base32CharTable);
             if (!token || !studio_has_room(door->target)) {
                 pe_mod_log("pe_qol","Studio door target M%03d is unavailable",door->target); return;

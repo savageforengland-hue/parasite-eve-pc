@@ -1,0 +1,26 @@
+"""Reload the accepted or declined save from studio_visual_story.py with PYTHONPATH=harness."""
+from pathlib import Path
+import os,sys
+from pedebug import game,flows
+disc1,disc2,content,source,work=[Path(v).resolve() for v in sys.argv[1:]]
+ctl=source/'play'/'ctl'
+answer=next(line.split() for line in (ctl/'out').read_text().splitlines() if line.startswith('ok save-block '))
+files={'bu00/'+answer[2]:(ctl/'block.bin').read_bytes()}
+if len(answer)>3:
+    files['bu00/.pe-ext/'+answer[3].split('=',1)[1]]=(ctl/'companion.pex').read_bytes()
+env=dict(PE_STUDIO_FIELDS=str(content/'fields'),PE_STUDIO_ROOMS=str(content/'Studio-Rooms.tsv'),
+         PE_STUDIO_DOORS=str(content/'Studio-Doors.tsv'),PE_STUDIO_NPCS=str(content/'Studio-NPCs.tsv'))
+assert not work.exists()
+env["PE_STUDIO_ENEMIES"]=str(content/"Studio-Battles.tsv")
+exe=Path(os.environ.get("PE_STUDIO_TEST_EXE","build/studio/addons/parasite-eve-pc")).resolve()
+with game.Session(exe,work,disc1=str(disc1),disc2=str(disc2),
+                  mods_ini=(source/'play/config/pe_mods.ini').read_text(),extra_files=files,env=env) as s:
+    flows.load_save(s,1)
+    assert 'map=451 ' in s.command('room')
+    s.advance(90)
+    s.command('place 35848192 7143424')
+    s.press('cross',after=160)
+    expected='451' if os.getenv("EXPECT_LOCKED") else '3'
+    assert 'map='+expected+' ' in s.command('room')
+    assert 'Studio event 8 Wait' not in (work/'pe_mods.log').read_text()
+    print("Restored, exit led to",expected)

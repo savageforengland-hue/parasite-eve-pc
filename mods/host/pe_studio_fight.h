@@ -5,5 +5,6 @@
 typedef struct PeStudioSpawn { int x,z; char name[32]; } PeStudioSpawn;
 typedef struct PeStudioFight {
     int (*start)(const char *name, int count, const PeStudioSpawn *team, void (*won)(unsigned), unsigned flags);
+    int (*active)(void);
 } PeStudioFight;
 #endif

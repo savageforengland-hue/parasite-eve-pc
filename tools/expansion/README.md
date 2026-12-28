@@ -1,4 +1,4 @@
-# Expansion Studio 0.23.0 • Offline desktop preview
+# Expansion Studio 0.24.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -21,7 +21,22 @@ Choose **Use as music** or **Use as ambience** for the current room. Enable Loop
 
 ## Where it runs
 
-These sequences and room audio run in Studio playtests. Native PC game export still supports the existing Flag, Give, Require and Take story commands on supported interactions. Studio decisions, scripted battles, door locks, cutscene steps and custom room audio do not transfer to the PC game.
+### Try an independent room
+
+1. In **Field**, open an independent room with a background, triangular walk mesh, entrance and native exit. Enable a native model on the NPC and a native destination on the door.
+2. In **Assets → Music** and **Assets → Sounds**, import your own recordings. Trim and set the levels. Choose **Use as music** or **Use as ambience** for the current room. Enable Loop for repeating recordings.
+3. In **Story → Events**, add **Room entry**. Add **Play audio** for a one-shot effect. Add **Dialogue choice** and set two different answers. Set **Run if** on every step that should depend on an answer.
+4. Add **Move NPC**, choose an actor, and pick a reachable destination. Both NPC and player movement follow straight lines. Place all targets on the floor and check intervening triangles. Focus uses the authored marker position. Fade darkens the background.
+5. Choose **Start battle** and an enemy linked to a native pack. Add **Give item** and **Unlock door** after it. Enable the starting lock on that door. Victory resumes the sequence. A retreat cancels the rest. Use a repeatable interaction for fights that must be retried.
+6. Choose **Game content → Install into bundled game**. Restart through **Start bundled game**. Turn on All mods, PE Enhancements, RE rooms and Enemy import in F1 and restart after changing settings. Enter from the configured source map. Use a separate test save.
+
+### Scope
+
+Independent rooms use Studio-Story.tsv and the audio folder next to Studio-Rooms.tsv. Original disc rooms keep the earlier flag commands. Avoid combining the older native Yes/No scene prompt with visual sequences on the same NPC. An item represents a story key and does not grant native weapons or consumables. End displays the final text and returns control. Standard event markers activate with the interaction button nearby.
+
+The game stores decisions, first visits, locks and story keys in optional save records. Keep the matching content with the save. Reordering or adding decisions may change the record layout. Mid-sequence resumption and exact actor positions after loading are not supported.
+
+Use plain English text, up to 26 characters per question, 12 per answer and 256 per dialogue line. The export supports 128 saved values, 2,048 instructions and 128 recordings with a 128 MB combined WAV limit. Two room streams and six effect channels play through SDL. The game can still play its own soundtrack. Avoid clipping by lowering the two room levels before exporting.
 
 ## Find your way around
 
@@ -44,7 +59,7 @@ Press **Ctrl+K** and type a room, object, workspace or setting in the current vi
 3. Click Use in selected room to replace its camera while keeping its objects. Add as room creates a separate room. In Field use Art only to hide markers. Toggle it off to drag Start, add walls, items, enemies or events. Snap rounds dragged positions to a 30 px grid. Arrow keys nudge selected objects, Shift moves 10 px. Copy room keeps local event targets linked to the new objects.
 4. Events execute in order before the object action. Require uses an exact item or flag name. Give, Take, Choice, Go, Sound, Walk, Focus, Fade, Wait and End are supported. Entry events run together on first visit. Link doors to destinations. Campaign checks missing links and item sources.
 5. Save writes an editable JSON project. Drafts restores recent local edits on the same device. Keep independent backups. Open accepts JSON or a Studio ZIP. Projects and exported Play.html require a game image on every launch. Disc backgrounds are referenced by serial, map and camera. Imported custom files are embedded. Do not distribute retail assets.
-6. Playtest uses the separate Studio player. Use arrows or WASD, then E to interact. Save progress when idle. Overlay markers, custom campaign events and walls only affect this player. Floor display is a reference, not automatic collision for the Studio player.
+6. Playtest uses the separate Studio player. Use arrows or WASD, then E to interact. Save progress when idle. Editor overlays and wall objects only affect this player. Use native collision triangles and independent-room events in the PC game. Floor display is a reference, not automatic collision for the Studio player.
 
 ## Live scene • experimental
 
@@ -104,7 +119,7 @@ In Field add an Enemy marker and select the definition. Several markers in diffe
 
 ## Native PC game content
 
-The bundled modified port can load three kinds of optional Studio content. Open Game content and choose Install into bundled game to install prepared files together, then choose Start bundled game. Existing Studio content is moved to a dated backup inside Game. You can also save a ZIP and install it manually. On the Field tab, import a background from an original disc scene and choose Export native backgrounds. Extract the PNG files to Game/Studio-Content/fields. Existing projects with imported images can link a target by selecting a disc scene and choosing Link as native background target. The image replaces that map and camera view on either disc. The original room, camera, walk mesh and story scripts remain in use. A single image has no native animated layers or foreground masks.
+The bundled modified port can load optional Studio content. Open Game content and choose Install into bundled game to install prepared files together, then choose Start bundled game. Existing Studio content is moved to a dated backup inside Game. You can also save a ZIP and install it manually. On the Field tab, import a background from an original disc scene and choose Export native backgrounds. Extract the PNG files to Game/Studio-Content/fields. Existing projects with imported images can link a target by selecting a disc scene and choosing Link as native background target. The image replaces that map and camera view on either disc. The original room, camera, walk mesh and story scripts remain in use. A single image has no native animated layers or foreground masks.
 
 For a native NPC on an original disc scene, select an NPC, choose Torres or Wayne under Native game model, pick a position on a green native floor triangle, enter one-line English dialogue, and choose Export native NPCs. Place Studio-NPCs.tsv in Game/Studio-Content. Disc NPCs use models and idle animations from Disc 1. Pick native route points on the original scene and finish the route. The NPC follows them and loops back to its start, stopping if a step leaves the native floor. Movement uses its idle animation and fixed height. Keep route segments on one floor level and check them in game. Use native floor points for routes on disc scenes. Up to eight NPCs may be active at once.
 
@@ -140,7 +155,7 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Exchange Station · Expansion Studio 0.23.0
+# Exchange Station · Expansion Studio 0.24.0
 
 ## Play the example
 
@@ -184,7 +199,7 @@ The optional travel control adds donor displacement relative to frame zero, scal
 
 ## Live terrain
 
-Use the 0.21 Windows or Linux game with this project. Station-Slope.glb is an inclined test surface under fixed station artwork. The player's collision height follows the triangular floor during movement. The port solves hip and knee rotations for supported imported enemy legs before applying the mesh weights. This keeps the segment lengths fixed. The solver preserves animation lift and limits unreachable steps to the leg's reach. Grounded chains need two movable segments without branching at the knee. On sloped Studio floors the renderer also solves the player's thighs and knees against the height under each ankle. This changes the pose for that frame only. Flat floors use the original pose. The solver recognizes the usual, long dress, evening and transformed body layouts. Only the starting body was tested in the station encounter.
+Use the 0.24 Windows or Linux game with this project. Station-Slope.glb is an inclined test surface under fixed station artwork. The player's collision height follows the triangular floor during movement. The port solves hip and knee rotations for supported imported enemy legs before applying the mesh weights. This keeps the segment lengths fixed. The solver preserves animation lift and limits unreachable steps to the leg's reach. Grounded chains need two movable segments without branching at the knee. On sloped Studio floors the renderer also solves the player's thighs and knees against the height under each ankle. This changes the pose for that frame only. Flat floors use the original pose. The solver recognizes the usual, long dress, evening and transformed body layouts. Only the starting body was tested in the station encounter.
 
 For retargeting, **Load motion** estimates joint twist from neighboring mapped joints. Check the count of mapped bones and the list retaining original motion. After changing a bone assignment, choose **Recalculate joint twist** to replace existing twist values. Save the timeline. Other attacks on that enemy can reuse a saved map and twists when both rig hierarchies and rest positions match. New maps compare all candidate branches at each depth together, including child directions for overlapping sockets. Each leg receives a distinct source when enough legs exist. If the target has more legs, the mapper can reuse source legs. Identical branches without distinguishing geometry may need manual corrections. Existing saved mappings take precedence. To try a fresh automatic map without losing your edits, work in a copy of the project and remove saved motion layers for that rig pair before loading motion again.
 

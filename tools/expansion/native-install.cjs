@@ -9,15 +9,15 @@ async function installGameContent(gameDir, files) {
   let size = 0;
   for (const [name, value] of entries) {
     if (
-      !/^(foes\/E\d{3}\/(enemy\.json|model\.bin|texture\.bin|credits\.txt|anims\/[\w-]+\.bin)|actors\/N\d{3}\.snm|fields\/M\d{3}-C\d{3}\.png|Studio-Rooms\.tsv|Studio-NPCs\.tsv|Studio-Doors\.tsv|Studio-Battles\.tsv|READ-ME\.txt)$/.test(
+      !/^(Studio-Story\.tsv|audio\/A\d{3}\.wav|foes\/E\d{3}\/(enemy\.json|model\.bin|texture\.bin|credits\.txt|anims\/[\w-]+\.bin)|actors\/N\d{3}\.snm|fields\/M\d{3}-C\d{3}\.png|Studio-Rooms\.tsv|Studio-NPCs\.tsv|Studio-Doors\.tsv|Studio-Battles\.tsv|READ-ME\.txt)$/.test(
         name,
       )
     )
       throw Error("Unexpected game content file.");
-    if (!(value instanceof Uint8Array) || value.byteLength > 8 * 1024 * 1024)
+    if (!(value instanceof Uint8Array) || value.byteLength > (name.endsWith(".wav") ? 102 : 8) * 1024 * 1024)
       throw Error("Game content file is too large or invalid.");
     size += value.byteLength;
-    if (size > 64 * 1024 * 1024) throw Error("Game content exceeds 64 MB.");
+    if (size > 192 * 1024 * 1024) throw Error("Game content exceeds 192 MB.");
     if (
       name.endsWith(".png") &&
       (value.length < 8 ||

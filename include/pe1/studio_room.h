@@ -8,6 +8,7 @@ typedef struct StudioField {
     int surfaces;
     int leg_mask,leg_seen;
     int angle; /* cinematic plate, quarter turns around the floor origin */
+    int darkness;
     int zoom, pan_x, pan_y; /* zoom above 100%, offset in native pixels */
 } StudioField;
 extern StudioField *g_StudioField;

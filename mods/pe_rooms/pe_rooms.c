@@ -471,6 +471,12 @@ static int on_background(void *ctx, void *user) {
     RenderTexturedQuad *quads = s_quads[b->slot];
     picture_quad(&quads[0], 0, PIC_TOP, PIC_SPLIT, PIC_TOP + FIELD_H);
     picture_quad(&quads[1], PIC_SPLIT, PIC_TOP, PIC_W, PIC_TOP + FIELD_H);
+    if(s_studio_active&&!s_show&&g_StudioField&&g_StudioField->darkness){
+        for(int i=0;i<2;i++){
+            RenderTexturedQuad *q=quads+i;
+            q->color.bytes.r=q->color.bytes.g=q->color.bytes.b=128*(100-g_StudioField->darkness)/100;
+        }
+    }
     if (s_studio_active && !s_show && g_StudioField && g_StudioField->zoom) {
         int scale=100+g_StudioField->zoom;
         int cx=160+g_StudioField->pan_x, cy=112+g_StudioField->pan_y;

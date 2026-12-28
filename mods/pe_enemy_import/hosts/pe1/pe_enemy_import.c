@@ -498,7 +498,8 @@ static int studio_fight(const char *name, int count, const PeStudioSpawn *team,
     pe_begin_fight(1); /* M030, second encounter zone */
     return 1;
 }
-static const PeStudioFight studio_api={studio_fight};
+static int studio_active(void){return local_encounter;}
+static const PeStudioFight studio_api={studio_fight,studio_active};
 
 static void pe_start(void) {
     const int f = pe_ready_fight();

@@ -1,0 +1,53 @@
+from pathlib import Path
+import os,sys,struct
+from enemy_import_fights import Game,CROSS,wait_battle,wait_home
+disc,content,root=[Path(a).resolve() for a in sys.argv[1:4]]
+root.mkdir()
+os.environ.update(PE_STUDIO_FIELDS=str(content/'fields'),PE_STUDIO_ROOMS=str(content/'Studio-Rooms.tsv'),
+                  PE_STUDIO_DOORS=str(content/'Studio-Doors.tsv'),PE_STUDIO_NPCS=str(content/'Studio-NPCs.tsv'),PE_STUDIO_ENEMIES=str(content/'Studio-Battles.tsv'))
+g=Game(Path(os.environ.get('PE_STUDIO_TEST_EXE','build/studio/addons/parasite-eve-pc')).resolve(),str(disc),root/'play')
+def check_save(packed):
+ g.ask("save-block 1")
+ data=(g.ctl/"block.bin").read_bytes()
+ schema=int((content/"Studio-Story.tsv").read_text().splitlines()[0].split()[1])
+ assert struct.pack("<IB",schema,packed) in data[0x1c90:], "Missing decision or incorrect lock state"
+try:
+ g.ask('place 69992448 -344195072')
+ g.press(CROSS,120)
+ g.adv(420)
+ assert g.room()["map"]=="451"
+ g.raw("capture ../choice")
+ log=(g.config/"pe_mods.log").read_text()
+ for clip in ["A001 channel 0","A002 channel 1","A003 channel 3"]:
+    assert "Studio audio "+clip in log,clip
+ if "--decline" in sys.argv:
+    g.press(64,12)
+    g.press(CROSS,90)
+    check_save(0x24)
+    g.ask("place 35848192 7143424")
+    g.press(CROSS,120)
+    assert g.room()["map"]=="451"
+    assert "Studio arena start" not in (g.config/"pe_mods.log").read_text()
+    print("Declined, answer saved and exit locked")
+    sys.exit(0)
+ g.press(CROSS,65)
+ g.press(CROSS,90)
+ print('After choice',g.room(),flush=True)
+ battle=wait_battle(g)
+ assert battle and g.room()['map']=='451'
+ for i in range(170):
+    state=g.battle()
+    if not state['active'] or not any(e['hp']>0 for e in state['enemies']):break
+    if state['player']['atb']>=9000:
+        g.press(CROSS,20)
+        g.press(CROSS,90)
+    else:g.adv(25)
+ else:raise AssertionError(state)
+ wait_home(g)
+ g.adv(90)
+ check_save(0x55)
+ g.ask('place 35848192 7143424')
+ g.press(CROSS,120)
+ assert g.room()['map']=='3',g.room()
+ print('Native story passed')
+finally:g.quit()
