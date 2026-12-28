@@ -10,6 +10,9 @@ try:
  g.ask('place 69992448 -344195072')
  g.press(CROSS,120)
  assert g.room()['map']=='451'
+ if os.getenv("PE_TEST_STATION_FLAT"):
+    assert g.ask("floor-legs").split()==["0","0"]
+    assert int(g.ask("floor-position").split()[1])==0
  if os.getenv("PE_TEST_STATION_SLOPE"):
     def floor_position():
         x,y,z=[int(n)/65536 for n in g.ask('floor-position').split()]
@@ -19,6 +22,9 @@ try:
     start=floor_position()
     g.adv(15,32)
     moved=floor_position()
+    current,seen=map(int,g.ask('floor-legs').split())
+    print('Knee masks',current,seen,flush=True)
+    assert seen==3
     assert abs(moved[1]-start[1])>1
     g.adv(5)
  g.ask('place 26869760 -24903680')

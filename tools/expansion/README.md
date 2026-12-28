@@ -1,4 +1,4 @@
-# Expansion Studio 0.20.0 • Offline desktop preview
+# Expansion Studio 0.21.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -105,7 +105,7 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Exchange Station · Expansion Studio 0.20.0
+# Exchange Station · Expansion Studio 0.21.0
 
 ## Play the example
 
@@ -149,11 +149,11 @@ The optional travel control adds donor displacement relative to frame zero, scal
 
 ## Live terrain
 
-Use the 0.20 Windows or Linux game with this project. Station-Slope.glb is an inclined test surface under fixed station artwork. The player's collision height follows the triangular floor during movement. The port solves hip and knee rotations for supported imported enemy legs before applying the mesh weights. This keeps the segment lengths fixed. The solver preserves animation lift and limits unreachable steps to the leg's reach. Grounded chains need two movable segments without branching at the knee. The player's own animation rig is unchanged.
+Use the 0.21 Windows or Linux game with this project. Station-Slope.glb is an inclined test surface under fixed station artwork. The player's collision height follows the triangular floor during movement. The port solves hip and knee rotations for supported imported enemy legs before applying the mesh weights. This keeps the segment lengths fixed. The solver preserves animation lift and limits unreachable steps to the leg's reach. Grounded chains need two movable segments without branching at the knee. On sloped Studio floors the renderer also solves the player's thighs and knees against the height under each ankle. This changes the pose for that frame only. Flat floors use the original pose. The solver recognizes the usual, long dress, evening and transformed body layouts. Only the starting body was tested in the station encounter.
 
-For retargeting, **Load motion** estimates joint twist from neighboring mapped joints. Check the count of mapped bones and the list retaining original motion. After changing a bone assignment, choose **Recalculate joint twist** to replace existing twist values. Save the timeline. Other attacks on that enemy can reuse a saved map and twists when both rig hierarchies and rest positions match. Ambiguous symmetric branches and unusual anatomy may need manual corrections.
+For retargeting, **Load motion** estimates joint twist from neighboring mapped joints. Check the count of mapped bones and the list retaining original motion. After changing a bone assignment, choose **Recalculate joint twist** to replace existing twist values. Save the timeline. Other attacks on that enemy can reuse a saved map and twists when both rig hierarchies and rest positions match. New maps compare all candidate branches at each depth together, including child directions for overlapping sockets. Each leg receives a distinct source when enough legs exist. If the target has more legs, the mapper can reuse source legs. Identical branches without distinguishing geometry may need manual corrections. Existing saved mappings take precedence. To try a fresh automatic map without losing your edits, work in a copy of the project and remove saved motion layers for that rig pair before loading motion again.
 
-On Windows, install Station-Live.json into the bundled game and close the game. With the Python 3 launcher available, drag the North American Disc 1 BIN onto Game/Check-Six.cmd. This optional test checks the slope, six opponents, victory and the exit to M003. It uses a separate test folder. The Windows build passed dependency checks. The gameplay test ran on Linux.
+On Windows, install Station-Live.json into the bundled game and close the game. With the Python 3 launcher available, drag the North American Disc 1 BIN onto Game/Check-Six.cmd. This optional test checks player elevation, both knees, six opponents, victory and the exit to M003. It uses a separate test folder. The Windows build passed dependency checks. The gameplay test ran on Linux.
 
 Choose **Field → Room settings → Sample terrain**. Supply a self-contained Y-up GLB with just the visible floor, covering the entire walk mesh. Heights are measured at mesh corners in native units. Add smaller triangles around changes in slope. Re-sample after editing the walk mesh, lens or distance. Leave fixed attack heights at zero to avoid applying the same elevation twice.
 

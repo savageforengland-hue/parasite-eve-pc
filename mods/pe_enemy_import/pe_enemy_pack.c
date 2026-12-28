@@ -327,7 +327,7 @@ void pe_enemy_pack_free(PeEnemyPack *p) {
 
 /* ---- posing ---- */
 
-typedef struct { double m[3][3], t[3]; } Frame;
+
 
 #include "pe_enemy_ik.h"
 

@@ -31,6 +31,7 @@ static void studio_camera(StudioField *field) {
 }
 
 static int studio_start(StudioField *field) {
+    field->leg_mask=field->leg_seen=0;
     g_CollisionDb=field->floor;
     g_RegionHeightTable.entries=g_CollisionDb->regions;
     g_CollisionPlaneTable=NULL;

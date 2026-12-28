@@ -26,6 +26,37 @@ export function legs(r){
   return [...result.values()];
 }
 
+// Rectangular minimum-cost assignment. Each row gets a different column.
+// For ambiguous branches a spare column means "keep original motion".
+function assign(cost){
+  const n=cost.length,m=cost[0].length;
+  const u=Array(n+1).fill(0),v=Array(m+1).fill(0),owner=Array(m+1).fill(0);
+  for(let i=1;i<=n;i++){
+    const seen=new Set(),best=Array(m+1).fill(Infinity),prev=[];
+    let j=0;owner[0]=i;
+    do{
+      seen.add(j);
+      const row=owner[j];
+      let step=Infinity,next=0;
+      for(let k=1;k<=m;k++)if(!seen.has(k)){
+        const d=cost[row-1][k-1]-u[row]-v[k];
+        if(d<best[k]){best[k]=d;prev[k]=j}
+        if(best[k]<step){step=best[k];next=k}
+      }
+      if(!Number.isFinite(step))throw Error('Invalid skeleton geometry.');
+      for(let k=0;k<=m;k++){
+        if(seen.has(k)){u[owner[k]]+=step;v[k]-=step}
+        else best[k]-=step;
+      }
+      j=next;
+    }while(owner[j]);
+    do{owner[j]=owner[prev[j]];j=prev[j]}while(j);
+  }
+  const result=[];
+  for(let k=1;k<=m;k++)if(owner[k])result[owner[k]-1]=k-1;
+  return result;
+}
+
 export function autoMap(target,donor){
   const from=legs(donor),to=legs(target);
   const map=target.bones.map((_,i)=>i?-1:0);
@@ -47,30 +78,54 @@ export function autoMap(target,donor){
     });
   }
   const dest=describe(target),src=describe(donor),used=new Set();
-  for(let i=1;i<map.length;i++){
-    if(targets.has(i)&&from.length)continue;
-    const q=dest[i],parent=q.ancestors.map(k=>map[k]).find(k=>k>=0);
-    if(!q.dir.lengthSq())continue;
-    let best=1.15;
-    src.forEach((s,j)=>{
-      if(!j||used.has(j)||!s.dir.lengthSq()||(to.length&&reserved.has(j)))return;
-      if(q.pos.x*s.pos.x<-.001)return;
-      const skip=s.ancestors.indexOf(parent);
-      if(skip<0)return;
-      const score=q.dir.dot(s.dir)+q.pos.clone().normalize().dot(s.pos.clone().normalize())
-        -.36*q.pos.distanceTo(s.pos)-.09*Math.abs(q.children-s.children)-.12*skip;
-      if(score>best){best=score;map[i]=j}
+  // Work from the root out. Compare the directions of child branches as
+  // well as the joint itself, so co-located sockets can be distinguished.
+  const groups=new Map();
+  dest.forEach((joint,i)=>{
+    if(!i||!joint.dir.lengthSq()||(targets.has(i)&&from.length))return;
+    const depth=joint.ancestors.filter(a=>dest[a].dir.lengthSq()).length;
+    if(!groups.has(depth))groups.set(depth,[]);
+    groups.get(depth).push(i);
+  });
+  function signature(r,desc,i){
+    return desc.filter((s,j)=>r.bones[j].parent===i&&s.dir.lengthSq()).map(s=>s.dir);
+  }
+  for(const depth of [...groups.keys()].sort((a,b)=>a-b)){
+    const group=groups.get(depth);
+    const cost=group.map(i=>{
+      const q=dest[i],parent=q.ancestors.map(k=>map[k]).find(k=>k>=0);
+      const children=signature(target,dest,i);
+      return src.map((s,j)=>{
+        if(!j||used.has(j)||!s.dir.lengthSq()||(to.length&&reserved.has(j)))return 10;
+        const skip=s.ancestors.indexOf(parent);
+        if(skip<0||q.pos.x*s.pos.x<-.001)return 10;
+        const branches=signature(donor,src,j);
+        const shape=children.length&&branches.length?
+          children.reduce((sum,d)=>sum+Math.max(...branches.map(b=>b.dot(d))),0)/children.length:0;
+        return 1.15-q.dir.dot(s.dir)-q.pos.clone().normalize().dot(s.pos.clone().normalize())
+          +.36*q.pos.distanceTo(s.pos)+.09*Math.abs(q.children-s.children)+.12*skip-.4*shape;
+      }).concat(group.map(()=>0));
     });
-    if(map[i]>=0)used.add(map[i]);
+    assign(cost).forEach((j,k)=>{
+      if(j<src.length&&cost[k][j]<0){map[group[k]]=j;used.add(j)}
+    });
   }
-  if(!from.length)return map;
-  for(const dst of to){
-    const direction=relative(target,dst.hip).normalize();
-    const score=l=>direction.dot(relative(donor,l.hip).normalize())+
-      (Math.sign(direction.x)===Math.sign(relative(donor,l.hip).x)?2:0);
-    const src=from.reduce((a,b)=>score(a)>=score(b)?a:b);
-    dst.path.forEach((bone,j)=>map[bone]=src.path[j]??-1);
-  }
+  if(!from.length||!to.length)return map;
+  // Reuse donors only when the target has more legs. Prefer same-side
+  // matches even on many-legged creatures with closely spaced hip joints.
+  const copies=Math.ceil(to.length/from.length);
+  const cost=to.map(dst=>{
+    const dir=relative(target,dst.hip).normalize();
+    return Array.from({length:copies*from.length},(_,k)=>{
+      const leg=from[k%from.length],axis=relative(donor,leg.hip).normalize();
+      return 1-dir.dot(axis)+(dir.x*axis.x<0?4:0)+.08*Math.floor(k/from.length)
+        +.05*Math.abs(dst.path.length-leg.path.length);
+    });
+  });
+  assign(cost).forEach((k,i)=>{
+    const src=from[k%from.length];
+    to[i].path.forEach((bone,j)=>map[bone]=src.path[j]??-1);
+  });
   return map;
 }
 

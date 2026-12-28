@@ -6,6 +6,7 @@ typedef struct StudioField {
     int projection, depth, x, z, face;
     StudioSurface *surface;
     int surfaces;
+    int leg_mask,leg_seen;
     int angle; /* cinematic plate, quarter turns around the floor origin */
     int zoom, pan_x, pan_y; /* zoom above 100%, offset in native pixels */
 } StudioField;

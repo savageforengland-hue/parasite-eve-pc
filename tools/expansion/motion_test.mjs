@@ -58,3 +58,7 @@ assert.equal(repeated.map[1],-1);
 const scaled=skeleton(2,30);
 assert.notEqual(motionLayer(scaled,xRig,[profile]).twist[1],47);
 console.log('Twist inference and per-rig mapping reuse passed');
+const forks=branchRig([[-1,0,0,0],[0,0,3,0],[0,0,3,0],[1,2,3,0],[2,-2,3,0]]);
+const reversed=branchRig([[-1,0,0,0],[0,0,3,0],[0,0,3,0],[1,-2,3,0],[2,2,3,0]]);
+assert.deepEqual(autoMap(forks,reversed),[0,2,1,4,3]);
+console.log('Overlapping branch origins matched by child geometry');

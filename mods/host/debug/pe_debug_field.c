@@ -6,6 +6,7 @@
 #include "pe_game.h"
 #include "pe1/asset_table.h"
 #include "pe1/field_actor.h"
+#include "pe1/studio_room.h"
 #include "pe1/game_state.h"
 #include "pe1/player_entity.h"
 #include "pe1/scene_dispatch.h"
@@ -97,6 +98,14 @@ static void pe_ctl_warp(const char *args) {
     (void)Script_EncodeBarcode(argv);
     snprintf(detail, sizeof detail, "token=%08X", id);
     pe_debug_reply("ok %s %s", "warp", detail);
+}
+
+static void pe_ctl_floor_legs(const char *args) {
+    (void)args;
+    char detail[32];
+    snprintf(detail,sizeof detail,"%d %d",g_StudioField?g_StudioField->leg_mask:0,
+             g_StudioField?g_StudioField->leg_seen:0);
+    pe_debug_reply("ok %s %s","floor-legs",detail);
 }
 
 static void pe_ctl_floor_position(const char *args) {
@@ -238,6 +247,7 @@ static void pe_ctl_set_var(const char *args) { pe_ctl_var(args, 1); }
 static const PeDebugCommand s_commands[] = {
     {"room", PE_DEBUG_EXACT, pe_ctl_room},
     {"warp", PE_DEBUG_ARGS, pe_ctl_warp},
+    {"floor-legs", PE_DEBUG_EXACT, pe_ctl_floor_legs},
     {"floor-position", PE_DEBUG_EXACT, pe_ctl_floor_position},
     {"actors", PE_DEBUG_EXACT, pe_ctl_actors},
     {"find-script", PE_DEBUG_ARGS, pe_ctl_find_script},

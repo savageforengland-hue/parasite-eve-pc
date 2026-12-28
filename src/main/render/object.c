@@ -2177,6 +2177,63 @@ static void Pgxp_ComposeBoneMatrix(const PgxpBoneMatrix *parent,
     *out = next;
 }
 
+#ifdef PE_MODS
+#include "pe1/studio_room.h"
+#include "pe1/studio_limb.h"
+#include "pe1/player_entity.h"
+
+/* Matrix space here is world space. Keep both the GTE and PGXP copies
+ * synchronized. The animation bank and local rotation overrides stay intact. */
+static void studio_store_joint(RenderMatrix *out,const IkFrame *pose){
+    PgxpBoneMatrix cache;
+    for(int i=0;i<3;i++){
+        cache.trans[i]=pose->t[i];
+        out->translation[i]=(s32)lrint(pose->t[i]);
+        for(int j=0;j<3;j++){
+            cache.rot[i][j]=pose->m[i][j];
+            out->rotation[i][j]=(s16)lrint(fmax(-32768,fmin(32767,pose->m[i][j])));
+        }
+    }
+    Pgxp_StoreBoneMatrix(out,&cache);
+}
+
+static void studio_player_legs(RenderObjectEntity *obj){
+    StudioField *field=g_StudioField;
+    if(!field||!field->surfaces||!g_PlayerEntity||obj!=&g_PlayerEntity->render_object)return;
+    field->leg_mask=0;
+    int count=obj->header->part_count;
+    int thigh=count==23?16:count==29?22:count==31?(obj->parts[18].vertex_count<=2?22:24):-1;
+    if(thigh<0 || (g_PlayerEntity->flags&2))return;
+    double x=g_PlayerEntity->pos_x/65536.0,z=g_PlayerEntity->pos_z/65536.0;
+    double base=studio_height(field->surface,field->surfaces,x,z,0);
+    for(int side=0;side<2;side++){
+        RenderMatrix *m=obj->matrices+thigh+4*side;
+        IkFrame joint[3];
+        for(int i=0;i<3;i++){
+            PgxpBoneMatrix cached;
+            Pgxp_LoadBoneMatrix(m+i,&cached);
+            for(int j=0;j<3;j++){
+                joint[i].t[j]=cached.trans[j];
+                for(int k=0;k<3;k++)joint[i].m[j][k]=cached.rot[j][k];
+            }
+        }
+        IkVec end=ik_read(joint[2].t),goal=end,shift;
+        double delta=base-studio_height(field->surface,field->surfaces,end.x,end.z,base);
+        if(fabs(delta)<.01)continue;
+        double limit=.45*ik_len(ik_sub(end,ik_read(joint[1].t)));
+        goal.y+=fmax(-limit,fmin(limit,delta));
+        IkVec before=ik_read(joint[1].t);
+        if(!ik_solve(joint,joint+1,end,goal,&shift))continue;
+        ik_write(joint[2].t,ik_add(end,shift));
+        for(int i=0;i<3;i++)studio_store_joint(m+i,joint+i);
+        if(ik_len(ik_sub(before,ik_read(joint[1].t)))>.001){
+            field->leg_mask|=1<<side;
+            field->leg_seen|=1<<side;
+        }
+    }
+}
+#endif
+
 void Render_TransformVertices(RenderObjectEntity *actor) {
     /* An actor without an animation bank can reach opcode155 before any
      * decoder supplies active_matrix (notably after Continue). Use the
@@ -2303,6 +2360,9 @@ void Render_TransformVertices(RenderObjectEntity *actor) {
             centres++;
         }
     }
+#ifdef PE_MODS
+    studio_player_legs(actor);
+#endif
 }
 
 void Render_CopyFrameData(RenderObjectEntity *dst, RenderObjectEntity *src, s32 frame) {

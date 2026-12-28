@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../mods/pe_enemy_import/pe_enemy_pack.h"
-typedef struct { double m[3][3], t[3]; } Frame;
+
 #include "../mods/pe_enemy_import/pe_enemy_ik.h"
 
 static double incline(void *ctx,double x,double z){
