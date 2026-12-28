@@ -99,6 +99,15 @@ static void pe_ctl_warp(const char *args) {
     pe_debug_reply("ok %s %s", "warp", detail);
 }
 
+static void pe_ctl_floor_position(const char *args) {
+    (void)args;
+    FieldActor *a=g_PlayerEntity;
+    if(!a){pe_debug_reply("err %s %s","floor-position","no player");return;}
+    char detail[96];
+    snprintf(detail,sizeof detail,"%d %d %d",a->pos_x,a->pos_y,a->pos_z);
+    pe_debug_reply("ok %s %s","floor-position",detail);
+}
+
 static void pe_ctl_actors(const char *args) {
     (void)args;
     static char list[PE_ACTORS_MAX * 96];
@@ -229,6 +238,7 @@ static void pe_ctl_set_var(const char *args) { pe_ctl_var(args, 1); }
 static const PeDebugCommand s_commands[] = {
     {"room", PE_DEBUG_EXACT, pe_ctl_room},
     {"warp", PE_DEBUG_ARGS, pe_ctl_warp},
+    {"floor-position", PE_DEBUG_EXACT, pe_ctl_floor_position},
     {"actors", PE_DEBUG_EXACT, pe_ctl_actors},
     {"find-script", PE_DEBUG_ARGS, pe_ctl_find_script},
     {"place-near", PE_DEBUG_ARGS, pe_ctl_place_near},

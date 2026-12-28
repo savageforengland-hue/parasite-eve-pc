@@ -329,6 +329,8 @@ void pe_enemy_pack_free(PeEnemyPack *p) {
 
 typedef struct { double m[3][3], t[3]; } Frame;
 
+#include "pe_enemy_ik.h"
+
 static void rot_xyz(double ax, double ay, double az, double out[3][3]) {
     const double k = 2.0 * PE_PI / 4096.0;
     double cx = cos(ax * k), sx = sin(ax * k), cy = cos(ay * k), sy = sin(ay * k), cz = cos(az * k), sz = sin(az * k);
@@ -345,6 +347,11 @@ int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) 
 
 int pe_enemy_pose_rotated(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3],
                           int bone, int axis, double degrees) {
+    return pe_enemy_pose_ground(p,anim,frame,out,bone,axis,degrees,NULL,NULL);
+}
+
+int pe_enemy_pose_ground(const PeEnemyPack *p,int anim,int frame,int16_t (*out)[3],
+                         int bone,int axis,double degrees,PeEnemyGround ground,void *ctx) {
     Frame f[PE_ENEMY_MAX_BONES];
     double rest[PE_ENEMY_MAX_BONES][3];
     const int16_t *d;
@@ -377,6 +384,7 @@ int pe_enemy_pose_rotated(const PeEnemyPack *p, int anim, int frame, int16_t (*o
             }
         }
     }
+    if(ground)ik_terrain(p,f,rest,ground,ctx);
     for (i = 0; i < p->vertices; ++i) {
         const PeEnemyVertex *v = &p->vertex[i];
         const int bones[2] = {v->bone, v->bone2};

@@ -39,7 +39,7 @@ static int studio_start(StudioField *field) {
     FieldActor *a=Scene_LoadMap(player,NULL,1);
     if (!a) return -1;
     a->pos_x=a->base_x=field->x*65536;
-    a->pos_y=a->base_y=0;
+    a->pos_y=a->base_y=(int)(-65536.0*studio_height(field->surface,field->surfaces,field->x,field->z,0));
     a->pos_z=a->base_z=field->z*65536;
     a->collision_face=a->collision_face_mirror=&g_CollisionDb->triangles.xz[field->face];
     g_GameStateFlags &= ~0x2000u;

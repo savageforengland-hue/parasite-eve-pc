@@ -1,4 +1,4 @@
-# Expansion Studio 0.19.0 • Offline desktop preview
+# Expansion Studio 0.20.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -105,7 +105,7 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Exchange Station · Expansion Studio 0.19.0
+# Exchange Station · Expansion Studio 0.20.0
 
 ## Play the example
 
@@ -147,11 +147,15 @@ The solver expects separate two-segment legs with sole vertices near the lowest 
 
 The optional travel control adds donor displacement relative to frame zero, scaled by skeleton size. Target pose keys apply after the blend. Save the timeline and project, then install Game content again.
 
-## Live enemy terrain
+## Live terrain
 
-Use the 0.19 Linux game with this project. The sample uses Station-Slope.glb, a separate inclined test surface under the existing station artwork. The background stays fixed. The game samples the actor center and supporting bones every draw as each imported enemy moves and turns. It adjusts the rendered body height and blends changes into the lower limbs. This does not reshape the player collision floor, alter hit detection, or apply a new skeletal knee solve every frame.
+Use the 0.20 Windows or Linux game with this project. Station-Slope.glb is an inclined test surface under fixed station artwork. The player's collision height follows the triangular floor during movement. The port solves hip and knee rotations for supported imported enemy legs before applying the mesh weights. This keeps the segment lengths fixed. The solver preserves animation lift and limits unreachable steps to the leg's reach. Grounded chains need two movable segments without branching at the knee. The player's own animation rig is unchanged.
 
-Choose **Field → Room settings → Sample enemy terrain**. Supply a self-contained Y-up GLB with just the visible floor, covering the entire walk mesh. Heights are measured at mesh corners in native units. Add smaller triangles around changes in slope. Re-sample after editing the walk mesh, lens or distance. Leave fixed attack heights at zero to avoid applying the same elevation twice.
+For retargeting, **Load motion** estimates joint twist from neighboring mapped joints. Check the count of mapped bones and the list retaining original motion. After changing a bone assignment, choose **Recalculate joint twist** to replace existing twist values. Save the timeline. Other attacks on that enemy can reuse a saved map and twists when both rig hierarchies and rest positions match. Ambiguous symmetric branches and unusual anatomy may need manual corrections.
+
+On Windows, install Station-Live.json into the bundled game and close the game. With the Python 3 launcher available, drag the North American Disc 1 BIN onto Game/Check-Six.cmd. This optional test checks the slope, six opponents, victory and the exit to M003. It uses a separate test folder. The Windows build passed dependency checks. The gameplay test ran on Linux.
+
+Choose **Field → Room settings → Sample terrain**. Supply a self-contained Y-up GLB with just the visible floor, covering the entire walk mesh. Heights are measured at mesh corners in native units. Add smaller triangles around changes in slope. Re-sample after editing the walk mesh, lens or distance. Leave fixed attack heights at zero to avoid applying the same elevation twice.
 
 Use **Return to flat terrain** to remove the surface. Rooms with live terrain use the new v2 floor format. Flat rooms continue to use v1. Older game builds cannot load v2 room lists.
 

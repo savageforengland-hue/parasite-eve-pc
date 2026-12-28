@@ -1,4 +1,4 @@
-import {legs,autoMap,plant,contact} from './legs.mjs';
+import {legs,autoMap,plant,contact,bindTwists} from './legs.mjs';
 import {terrain} from './views.mjs';
 // Timeline values are corrections in local degrees or model units.
 // Preview and export share the same quantized samples.
@@ -37,15 +37,21 @@ export function rig(files,slot){
   const source=(frame,k)=>s(a,12+2*(frame*stride+k));
   return {info,attack,bones,vertices,faces,source,stride,frames};
 }
-export function motionLayer(target,donor){
+function rigKey(r){
+  return JSON.stringify(r.bones.map(b=>[b.parent,...b.rest.toArray()]));
+}
+export function motionLayer(target,donor,profiles=[]){
+  const pair=rigKey(target)+'/'+rigKey(donor);
+  const saved=profiles.find(l=>l?.pair===pair);
+  const map=saved?[...saved.map]:autoMap(target,donor);
   const frames=Math.min(600,Math.max(2,donor.frames));
   const size=r=>Math.max(1,...r.bones.map(b=>b.rest.length()));
   const rows=Array.from({length:frames},(_,f)=>Array.from(sample(donor,{frames,keys:[]},f)));
   return {name:donor.info.name,rows,weight:65,fade:15,travel:false,scale:size(target)/size(donor),
     align:true,axes:donor.bones.map(b=>b.offset?.toArray()||[0,0,0]),
-    twist:target.bones.map(()=>0),
+    pair,twist:saved?[...saved.twist]:bindTwists(target,donor,map),
     parents:donor.bones.map(b=>b.parent),
-    map:autoMap(target,donor)};
+    map};
 }
 function validateLayer(r,l){
   const n=l.parents?.length;
@@ -196,7 +202,7 @@ function draw(canvas,r,frame,selected,yaw){
     ctx.fillStyle=i===selected?'#ff6448':'#ffefd3';ctx.beginPath();ctx.arc(x,y,i===selected?6:2,0,Math.PI*2);ctx.fill();
   });
 }
-export function openTimeline(files,action,commit,donors=[]){
+export function openTimeline(files,action,commit,donors=[],profiles=[]){
   const r=rig(files,action.nativeIndex),fps=r.info.fps||30;
   r.height=Math.max(1,...r.vertices.map(v=>-v.point.y));
   const frames=Math.min(600,Math.max(3,r.frames));
@@ -276,7 +282,7 @@ export function openTimeline(files,action,commit,donors=[]){
   dialog.onclose=()=>{stop();dialog.remove()};
   const feet=document.createElement('details');
   dialog.querySelector('section').append(feet);
-  feet.innerHTML='<summary>Foot locks and terrain</summary><p>Each foot holds its first contact through the selected frames. Positive height raises the foot. Use short intervals for stepping attacks.</p><button>Plant all feet</button><div></div><details><summary>Sample GLB at a fixed stance</summary><p>Enter the actor floor position in native units and facing in degrees. Heights are baked into the clip.</p><label>X<input type="number" value="0"></label><label>Z<input type="number" value="0"></label><label>Yaw °<input type="number" value="0"></label><input type="file" accept=".glb"></details><output></output>';
+  feet.innerHTML='<summary>Foot locks and terrain</summary><p>Each foot holds its first contact through the selected frames. Positive height raises the foot. Use short intervals for stepping attacks.</p><button>Plant all feet</button><div></div><details><summary>Sample GLB at a fixed stance</summary><p>Enter the actor floor position in native units and facing in degrees. Heights are baked into the clip.</p><label>Stance X<input type="number" value="0"></label><label>Stance Z<input type="number" value="0"></label><label>Yaw °<input type="number" value="0"></label><input type="file" accept=".glb"></details><output></output>';
   const found=legs(r),list=feet.querySelector('div'),status=feet.querySelector('output');
   const lockFor=l=>t.locks?.find(a=>a.hip===l.hip);
   const make=l=>({hip:l.hip,start:0,end:t.frames-1,height:0});
@@ -362,7 +368,7 @@ export function openTimeline(files,action,commit,donors=[]){
     weight.value=l.weight;fade.value=l.fade;travel.checked=l.travel;
     const update=()=>{
       l.weight=+weight.value;l.fade=+fade.value;l.travel=travel.checked;
-      controls.querySelector('p').textContent=l.name+' · '+l.weight+'% blend · '+l.fade+'% fade';
+      controls.querySelector('p:not(:first-child)').textContent=l.name+' · '+l.weight+'% blend · '+l.fade+'% fade';
       refresh();
     };
     weight.oninput=fade.oninput=travel.onchange=update;
@@ -382,10 +388,31 @@ export function openTimeline(files,action,commit,donors=[]){
       controls.querySelector('details').append(label);
     });
     controls.querySelector('button').onclick=()=>{delete t.layer;layerUI();refresh()};
+    if(l.axes){
+      const fit=document.createElement('button');
+      fit.textContent='Recalculate joint twist';
+      fit.onclick=()=>{
+        const bones=[];
+        l.parents.forEach((parent,i)=>{
+          const rest=new Vector3().fromArray(l.axes[i]);
+          if(i)rest.add(bones[parent].rest);
+          bones.push({parent,rest});
+        });
+        l.twist=bindTwists(r,{bones},l.map);layerUI();
+      };
+      controls.append(fit);
+    }
+    const report=document.createElement('p');
+    const reportMap=()=>{
+      const kept=l.map.flatMap((v,i)=>v<0?[i]:[]);
+      report.textContent=(l.map.length-kept.length)+' of '+l.map.length+' bones mapped'+(kept.length?' · Original motion on '+kept.join(', '):'');
+    };
+    reportMap();controls.querySelector('details').onchange=reportMap;controls.prepend(report);
+
     update();
   }
   panel.querySelector('button').onclick=()=>{
-    try{stop();const d=donors[+donor.value];t.layer=motionLayer(r,rig(d.files(),d.slot));layerUI()}
+    try{stop();const d=donors[+donor.value];t.layer=motionLayer(r,rig(d.files(),d.slot),[action.timeline?.layer,...profiles]);layerUI()}
     catch(err){get('#message').textContent=err.message}
   };
   layerUI();

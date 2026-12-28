@@ -99,6 +99,9 @@ unsigned pe_enemy_pack_audio_roles(const PeEnemyPack *pack);
 
 /* Every vertex posed for frame `frame` of anim `anim` (clamped to its last frame), into out
  * (pack->vertices entries, model frame: floor y 0). Returns 0, -1 for a bad anim. */
+typedef double (*PeEnemyGround)(void *ctx,double x,double z);
+int pe_enemy_pose_ground(const PeEnemyPack *pack,int anim,int frame,int16_t (*out)[3],
+                         int bone,int axis,double degrees,PeEnemyGround ground,void *ctx);
 int pe_enemy_pose_rotated(const PeEnemyPack *pack, int anim, int frame, int16_t (*out)[3],
                           int bone, int axis, double degrees);
 int pe_enemy_pose(const PeEnemyPack *pack, int anim, int frame, int16_t (*out)[3]);

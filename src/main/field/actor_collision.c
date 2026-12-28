@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PE_MODS
+#include "pe1/studio_room.h"
+#endif
 #include "pe_hooks.h"
 #include <string.h>
 #include "pe1/battle.h"
@@ -283,6 +286,13 @@ void Entity_RelocateSceneData(void)
 }
 
 
+#ifdef PE_MODS
+static int studio_floor_at(BattleEntity *actor) {
+    return (int)(-65536.0 * studio_height(g_StudioField->surface,g_StudioField->surfaces,
+        actor->posX.fixed/65536.0,actor->posZ.fixed/65536.0,-actor->baseY/65536.0));
+}
+#endif
+
 void Entity_UpdateList(void) {
     FieldActor *node;
 
@@ -357,6 +367,10 @@ void Entity_FindFloor(BattleEntity *actor)
                         actor->collisionFaceMirror = simple_triangle;
                         if ((actor->entityFlags & 2) == 0) {
                             actor->posY.fixed = (s32)((u32)floor_value << 16);
+#ifdef PE_MODS
+                            if(g_StudioField && g_StudioField->surfaces)
+                                actor->posY.fixed=studio_floor_at(actor);
+#endif
                         }
                         return;
                     }
@@ -422,6 +436,9 @@ void Entity_ResolvePosition(BattleEntity *actor, int index) {
         arg_y = actor_s2->posX.parts.integer;
         arg_z = actor_s2->posZ.parts.integer;
         value = (s32)((u32)value << 16);
+#ifdef PE_MODS
+        if(g_StudioField && g_StudioField->surfaces)value=studio_floor_at(actor_s2);
+#endif
         actor_s2->posY.fixed = value;
     } else {
         CollisionFace *entry_s0;
@@ -597,6 +614,18 @@ void Entity_UpdateAndRender(BattleEntity *actor)
         return;
     }
 
+#ifdef PE_MODS
+    if(g_StudioField && g_StudioField->surfaces){
+        int floor_y=studio_floor_at(actor);
+        if(!(actor->entityFlags&2) || actor->posY.fixed>=floor_y){
+            actor->posY.fixed=floor_y;
+            actor->entityFlags&=~2;
+            actor->motionY=0;
+        }
+        actor->collisionFace=face;
+        return;
+    }
+#endif
     if ((planes = g_CollisionPlaneTable) != 0) {
         CollisionFace *floor = face;
 

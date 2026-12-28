@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 if not exist "Studio-Content\Studio-NPCs.tsv" (
- echo Install Subway-Six.json in Game content first.
+ echo Install Station-Live.json in Game content first.
  pause
  exit /b 1
 )
@@ -13,6 +13,7 @@ if "%~1"=="" (
  exit /b 1
 )
 set "PE_STUDIO_TEST_EXE=%CD%\parasite-eve-pc.exe"
+set "PE_TEST_STATION_SLOPE=1"
 set "RUN=Six-Test-%RANDOM%-%RANDOM%"
 py -3 checks\studio_arena_fresh.py "%~f1" Studio-Content "%RUN%" 6
 set "RESULT=%ERRORLEVEL%"

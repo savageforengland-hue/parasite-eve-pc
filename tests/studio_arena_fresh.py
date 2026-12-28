@@ -10,7 +10,19 @@ try:
  g.ask('place 69992448 -344195072')
  g.press(CROSS,120)
  assert g.room()['map']=='451'
+ if os.getenv("PE_TEST_STATION_SLOPE"):
+    def floor_position():
+        x,y,z=[int(n)/65536 for n in g.ask('floor-position').split()]
+        print('Player XYZ',x,y,z,flush=True)
+        assert abs(y+.065*x)<1.2,(x,y,z)
+        return x,y
+    start=floor_position()
+    g.adv(15,32)
+    moved=floor_position()
+    assert abs(moved[1]-start[1])>1
+    g.adv(5)
  g.ask('place 26869760 -24903680')
+ if os.getenv("PE_TEST_STATION_SLOPE"):floor_position()
  g.press(CROSS,50)
  g.press(CROSS,80)
  g.press(CROSS,90)

@@ -147,3 +147,29 @@ export function plant(r,frame,locks,f,matrices,reference){
     }
   }
 }
+
+// An incoming axis alone leaves an arbitrary twist. A second mapped
+// direction in the bind pose supplies the remaining degree of freedom.
+export function bindTwists(target,donor,map){
+  const edge=(r,i)=>r.bones[i].rest.clone().sub(r.bones[r.bones[i].parent].rest);
+  return map.map((src,dst)=>{
+    if(src<=0||!dst)return 0;
+    const a=edge(donor,src).normalize(),b=edge(target,dst).normalize();
+    if(!a.lengthSq()||!b.lengthSq())return 0;
+    const basis=new Q().setFromUnitVectors(a,b);
+    let best=.05,angle=0;
+    for(let i=1;i<map.length;i++){
+      const j=map[i];if(j<=0||i===dst)continue;
+      const child=target.bones[i].parent===dst&&donor.bones[j].parent===src;
+      const parent=i===target.bones[dst].parent&&j===donor.bones[src].parent;
+      if(!child&&!parent)continue;
+      const u=edge(donor,j).normalize().applyQuaternion(basis).projectOnPlane(b);
+      const v=edge(target,i).normalize().projectOnPlane(b);
+      const quality=u.length()*v.length()*(child?2:1);
+      if(quality<=best)continue;
+      best=quality;
+      angle=Math.atan2(b.dot(new V().crossVectors(u,v)),u.dot(v))*180/Math.PI;
+    }
+    return Math.round(angle);
+  });
+}

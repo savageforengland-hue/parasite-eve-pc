@@ -132,36 +132,12 @@ static struct {
     char result[96];
 } s;
 
-/* Use a single terrain sample per supporting bone. Keep the upper body
- * rigid and taper the displacement into the posed lower limbs. */
-static void pe_surface_pose(const PeEnemyPack *pack,int16_t (*pose)[3],const StudioSurface *surface,
-                            int count,double x,double z,double cy,double sy,double center){
-    int sole[PE_ENEMY_MAX_BONES],bottom=-32768,top=32767;
-    double delta[PE_ENEMY_MAX_BONES];
-    for(int b=0;b<pack->bones;b++)sole[b]=-1;
-    for(int i=0;i<pack->vertices;i++){
-        const PeEnemyVertex *v=pack->vertex+i;
-        if(v->y>bottom)bottom=v->y;
-        if(v->y<top)top=v->y;
-        int *k=sole+v->bone;
-        if(*k<0||v->y>pack->vertex[*k].y)*k=i;
-    }
-    double span=fmax(1,(bottom-top)*.45);
-    for(int b=0;b<pack->bones;b++){
-        int k=sole[b];delta[b]=0;
-        if(k<0||bottom-pack->vertex[k].y>=span)continue;
-        double wx=x+cy*pose[k][0]+sy*pose[k][2],wz=z-sy*pose[k][0]+cy*pose[k][2];
-        double h=studio_height(surface,count,wx,wz,center);
-        delta[b]=fmax(-span*.6,fmin(span*.6,h-center));
-    }
-    for(int i=0;i<pack->vertices;i++){
-        const PeEnemyVertex *v=pack->vertex+i;
-        double d=delta[v->bone];
-        if(v->bone2!=PE_ENEMY_NO_BONE)d=(d+delta[v->bone2])*.5;
-        double w=fmax(0,1-(bottom-v->y)/span);
-        double y=pose[i][1]-center-w*d;
-        pose[i][1]=(int16_t)lrint(fmax(-32768,fmin(32767,y)));
-    }
+typedef struct { double x,y,z,cy,sy; } PeGroundPose;
+static double pe_ground_delta(void *ctx,double x,double z){
+    const PeGroundPose *p=ctx;
+    const StudioField *field=g_StudioField;
+    return -studio_height(field->surface,field->surfaces,p->x+p->cy*x+p->sy*z,
+                          p->z-p->sy*x+p->cy*z,-p->y)-p->y;
 }
 
 static int16_t s_posed[PE_ENEMY_MAX_VERTICES][3];
@@ -995,25 +971,23 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
     int i, r, c, n = 0, yaw, shade = 0x80;
     double cy, sy;
 
+    double angle=0;
+    int bone=-1,axis=0;
     const PeStudioAttack *motion=&f->motion;
     if (f->attack && motion->duration && core && core->hpAlive>0) {
         int wind=motion->hit/2, tick=f->motion_tick;
-        double angle;
         if (tick<=wind) angle=motion->wind*(double)tick/wind;
         else if (tick<=motion->hit)
             angle=motion->wind+(motion->strike-motion->wind)*(double)(tick-wind)/(motion->hit-wind);
         else angle=motion->strike*(double)(motion->duration-tick)/(motion->duration-motion->hit);
-        pe_enemy_pose_rotated(pack,f->anim,(int)f->frame,s_posed,motion->bone,motion->axis,angle);
-    } else pe_enemy_pose(pack, f->anim, (int)f->frame, s_posed);
+        bone=motion->bone;axis=motion->axis;
+    }
     yaw = (a->rot_y + pack->yaw) & 0xFFF;
     cy = cos(yaw * 2 * PE_PI / 4096.0);
     sy = sin(yaw * 2 * PE_PI / 4096.0);
-    if(g_StudioField && g_StudioField->surfaces){
-        const StudioField *field=g_StudioField;
-        const double x=a->pos_x/65536.0,z=a->pos_z/65536.0;
-        double center=studio_height(field->surface,field->surfaces,x,z,0);
-        pe_surface_pose(pack,s_posed,field->surface,field->surfaces,x,z,cy,sy,center);
-    }
+    PeGroundPose ground={a->pos_x/65536.0,a->pos_y/65536.0,a->pos_z/65536.0,cy,sy};
+    pe_enemy_pose_ground(pack,f->anim,(int)f->frame,s_posed,bone,axis,angle,
+                         g_StudioField&&g_StudioField->surfaces?pe_ground_delta:NULL,&ground);
     {
         const double m[3][3] = {{cy, 0, sy}, {0, 1, 0}, {-sy, 0, cy}};
         const double t[3] = {a->pos_x / 65536.0, a->pos_y / 65536.0 - f->lift, a->pos_z / 65536.0};

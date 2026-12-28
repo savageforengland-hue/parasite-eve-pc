@@ -472,7 +472,7 @@ function fieldRows(room) {
       throw Error(room.name+" • A floor triangle collapsed. Space corners farther apart.");
     const heights=live?[a,b,c].map(q=>live[q.x+","+q.z]):[];
     if(heights.some(h=>!Number.isInteger(h)||Math.abs(h)>1000))
-      throw Error("Re-sample enemy terrain after changing the floor or lens.");
+      throw Error("Re-sample terrain after changing the floor or lens.");
     rows.push([a.x,a.z,b.x,b.z,c.x,c.z,...heights,"f"].join("\t"));
   }
   return rows;
@@ -2375,9 +2375,9 @@ function fieldView(mid, right) {
       }),
     );
     if(r.independent){
-      h(right,"Live enemy terrain");
-      hint(right,"Sample a floor-only GLB at walk mesh corners. Changes enemy rendering during play. Collision stays flat.");
-      btn(right,"Sample enemy terrain",()=>pick(".glb",async file=>{
+      h(right,"Live terrain");
+      hint(right,"Sample a floor-only GLB at walk mesh corners. The player follows the surface. Imported enemies bend their legs on slopes.");
+      btn(right,"Sample terrain",()=>pick(".glb",async file=>{
         const points=r.walkTriangles?.flat().map(p=>world(r,p));
         if(!points?.length)throw Error("Draw a walk mesh first.");
         const heights=await terrain(await file.arrayBuffer(),points,0,0,0);
@@ -3078,7 +3078,7 @@ function enemyLibrary(left, mid, right) {
         openTimeline(readPack(enemy.packZip).files,action,t=>edit(()=>{action.timeline=t;action.animateStrike=false;}),
           p.enemies.filter(e=>e.packZip).flatMap(e=>e.script.filter(a=>a.op==="Attack").map(a=>({
             name:e.name+" / "+a.name+" (original clip)",files:()=>readPack(e.packZip).files,slot:a.nativeIndex
-          }))));
+          }))),enemy.script.map(a=>a.timeline?.layer));
       });
       if(action.timeline) {
         hint(box,action.timeline.keys.length+" keys · "+action.timeline.frames+" frames · hit "+action.timeline.hit+" · applies to this slot");
