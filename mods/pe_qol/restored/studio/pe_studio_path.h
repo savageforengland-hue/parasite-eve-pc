@@ -5,6 +5,31 @@
 #include <stdint.h>
 #include <math.h>
 #include <stdlib.h>
+/* Preserve the original directed portals. Project slopes onto XZ for routing
+ * without welding coincident vertices or opening a blocked edge. */
+static int studio_disc_mesh(PeStudioMesh *m,const CollisionDatabase *db,int slope){
+    m->ntriangles=0;
+    if(!db||!db->vertices.pointer||!db->triangles.pointer||
+       !db->triangleCount||db->triangleCount>PE_STUDIO_MESH_TRIANGLES)return 0;
+    for(unsigned i=0;i<db->triangleCount;i++){
+        CollisionTriangleXZ *out=&m->triangles[i];
+        if(slope){
+            out->kind=db->triangles.xyz[i].kind;
+            out->layout.links=db->triangles.xyz[i].layout.links;
+        }else *out=db->triangles.xz[i];
+        if(out->kind&0x80)continue;
+        for(int k=0;k<3;k++){
+            unsigned v=out->layout.links.vertices[k];
+            if(v>=PE_STUDIO_MESH_VERTICES)return 0;
+            if(slope){
+                CollisionVertexXYZ pt=db->vertices.xyz[v];
+                m->vertices[v]=(CollisionVertexXZ){pt.x,pt.z};
+            }else m->vertices[v]=db->vertices.xz[v];
+        }
+    }
+    m->ntriangles=db->triangleCount;
+    return 1;
+}
 /* The queue follows only shared edges. A corner contact is not a portal. */
 typedef struct {
     PeStudioPoint point[PE_STUDIO_MESH_TRIANGLES];
@@ -21,6 +46,7 @@ static int64_t mesh_side(PeStudioPoint a,PeStudioPoint b,PeStudioPoint p){
 static int mesh_clip(const PeStudioMesh *m,int face,PeStudioPoint a,PeStudioPoint b,double *lo,double *hi){
     PeStudioPoint v[3];
     for(int k=0;k<3;k++)v[k]=mesh_corner(m,face,k);
+    if(!mesh_side(v[0],v[1],v[2]))return 0;
     int sign=mesh_side(v[0],v[1],v[2])>0?1:-1;
     *lo=0;*hi=1;
     for(int k=0;k<3;k++){
@@ -39,6 +65,7 @@ static int studio_path(StudioPath *path,const PeStudioMesh *m,PeStudioPoint a,Pe
     for(unsigned i=0;i<m->ntriangles;i++){
         double lo,hi;
         prev[i]=-2;
+        if(m->triangles[i].kind&0x80){prev[i]=-3;continue;}
         if(mesh_clip(m,i,a,a,&lo,&hi)){prev[i]=-1;queue[tail++]=(int)i;}
     }
     while(head<tail){

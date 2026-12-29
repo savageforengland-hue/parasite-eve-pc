@@ -72,3 +72,7 @@ const result=compileStory(original,null,(room,point,name,camera)=>{
 assert.match(result.script,/walk\t1\t127\t-300/);
 assert.match(result.script,/focus\t65\t-20\t10/);
 assert.match(result.script,/battle\t127\t-300\t\d+\tGuard/);
+map.objects[0].events=[{op:"Cut",value:"1"},{op:"Cut",value:"0"}];
+assert.throws(()=>compileStory(original),/Attach artwork/);
+map.angles={1:"view"};
+assert.match(compileStory(original).script,/cut\t1[\s\S]*cut\t0/);

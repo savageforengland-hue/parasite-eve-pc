@@ -28,7 +28,9 @@ with game.Session(exe,work,disc1=str(disc1),disc2=str(disc2),
     assert 'map='+expected+' ' in s.command('room')
     log=(work/"pe_mods.log").read_text()
     assert "Studio restored actor Walker at 306,-424" in log
-    if "Cast9" in (content/"Studio-NPCs.tsv").read_text():
-        assert "Studio restored actor Cast9 at 372,-300" in log
+    if "Cast16" in (content/"Studio-NPCs.tsv").read_text():
+        for i in range(2,17):
+            assert f"Studio restored actor Cast{i} at {410-i},{-278-i}" in log,i
+        print("All 16 actors restored")
     assert not any("Studio event " in line and line.endswith(" Wait") for line in log.splitlines())
     print("Restored, exit led to",expected)

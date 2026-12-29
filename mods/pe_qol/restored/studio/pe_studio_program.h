@@ -8,7 +8,7 @@
 #include "pe1/render_camera.h"
 static int disc_dark;
 static void reset_disc_camera(void){
-    g_StudioPan.active=0;
+    g_StudioPan=(StudioPan){0};
     if(disc_dark){Render_SetFadeColour(8);disc_dark=0;}
 }
 #include "pe_studio_path.h"
@@ -75,7 +75,7 @@ static int parse_program(FILE *file){
             if(OP("stop"))active=0;
             else if(!(OP("ask")||OP("Say")||OP("End")||OP("Inventory")||OP("Give")||OP("Take")||OP("Flag")||
                 OP("reward")||OP("Require")||OP("sound")||OP("unlock")||OP("go")||OP("battle")||OP("Heal")||
-                OP("Wait")||OP("Fade")||OP("focus")||OP("walk")))return 0;
+                OP("Wait")||OP("Fade")||OP("focus")||OP("cut")||OP("walk")))return 0;
         }
     }
     if(active||ferror(file))return 0;
@@ -159,18 +159,9 @@ static int program_move(StudioStep *step){
     if(!actor)return program_stop(NULL);
     int x=npc?(int)npc->route.x:actor->pos_x>>16,z=npc?(int)npc->route.z:actor->pos_z>>16;
     if(moving_step!=pc){
-        if(!floors[step->room]){
-            movement.next=0;movement.count=1;
-            movement.point[0]=(PeStudioPoint){step->b,step->c};
-            /* Reject the whole leg before moving if the segment leaves the floor. */
-            int n=SDL_max(abs(step->b-x),abs(step->c-z));
-            for(int i=0;i<=n;i++){
-                int xx=x+(int)((int64_t)i*(step->b-x)/SDL_max(1,n));
-                int zz=z+(int)((int64_t)i*(step->c-z)/SDL_max(1,n));
-                if(!studio_floor(xx,zz))return program_stop("Walk crosses a floor edge.");
-            }
-        }else if(!studio_path(&movement,floors[step->room],(PeStudioPoint){x,z},(PeStudioPoint){step->b,step->c}))
+        if(!studio_path(&movement,route_mesh(step->room),(PeStudioPoint){x,z},(PeStudioPoint){step->b,step->c}))
             return program_stop("No connected path.");
+        pe_mod_log("pe_qol","Studio walk M%03d via %d legs",step->room,movement.count);
         moving_step=pc;
     }
     PeStudioPoint goal=movement.point[movement.next];
@@ -227,8 +218,14 @@ static int program_tick(int room,uint32_t pressed,int x,int z){
         if(start>=0&&!strcmp(program[start].op,"area"))set_value(program[start].c,1);
         return program_stop(NULL);
     }
+    if(OP("cut")){
+        if(a<0||a>3)return program_stop("Unknown camera view.");
+        if(g_StudioField)camera_cut(a);
+        else g_StudioPan=(StudioPan){.plate=a};
+        return 1;
+    }
     if(!g_StudioField&&OP("focus")){
-        g_StudioPan=(StudioPan){a!=0,b,c};
+        g_StudioPan=(StudioPan){a!=0,b,c,0};
         delay_frames=10;
         return 1;
     }

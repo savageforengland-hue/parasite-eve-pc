@@ -78,7 +78,8 @@ static void studio_select(void) {
     const char *dir = SDL_getenv("PE_STUDIO_FIELDS");
     int map = pe_room_number(), view = (int)g_GeomScroll.state.position.groupSelect;
     if (g_StudioField) view=g_StudioField->angle;
-    if (!dir || !*dir || map < 1 || map > 999 || view < 0 || view > 127) {
+    else if(g_StudioPan.plate) view=127+g_StudioPan.plate;
+    if (!dir || !*dir || map < 1 || map > 999 || view < 0 || view > (g_StudioPan.plate ? 130 : 127)) {
         studio_restore(); s_studio_map = s_studio_view = -1; return;
     }
     if (map == s_studio_map && view == s_studio_view) return;

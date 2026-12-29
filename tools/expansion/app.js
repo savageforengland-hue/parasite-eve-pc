@@ -508,15 +508,16 @@ function nativeRoomsText() {
 }
 async function nativeBackgroundFiles(required = true) {
   const files = {},
-    rooms = p.rooms.filter((room) => room.bg && (room.nativeSource || room.independent));
+    rooms = p.rooms.filter(room=>(room.bg&&(room.nativeSource||room.independent))||
+      (nativeRoomRef(room)&&Object.values(room.angles||{}).some(Boolean)));
   if (!rooms.length && required)
     throw Error("Import a background for a linked disc scene first.");
   for (const room of rooms) {
     const base = nativeRoomRef(room);
-    for (let angle=0;angle<=(room.independent?3:0);angle++){
+    for (let angle=0;angle<=3;angle++){
     const src=angle?room.angles?.[angle]:room.bg;
     if(!src)continue;
-    const ref={...base,camera:angle||base.camera},
+    const ref={...base,camera:angle?(room.independent?angle:127+angle):base.camera},
       name = `M${String(ref.map).padStart(3, "0")}-C${String(ref.camera).padStart(3, "0")}.png`;
     if (files[name])
       throw Error("Two rooms target " + name + ". Export them separately.");
@@ -902,7 +903,7 @@ async function gameContentFiles() {
   if (!Object.keys(files).length)
     throw Error("Choose a native background, NPC, exit or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Use the 0.26 game for visual scripts and audio. Keep Studio-Story.tsv and audio together. Give inventory item adds a base item. Give story key stores a flag. Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. Keep the actors folder beside Studio-NPCs.tsv for imported models. Disc NPCs use their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nKeep the foes directory beside Studio-Battles.tsv for attached enemy packs. Other packs must be installed separately. Attack, Heal and Wait actions are exported. Wait skips one charged turn. For scene battles choose Yes at the NPC prompt. Leave random battles enabled.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Use the 0.27 game for visual scripts and audio. Keep Studio-Story.tsv and audio together. Give inventory item adds a base item. Give story key stores a flag. Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. Keep the actors folder beside Studio-NPCs.tsv for imported models. Disc NPCs use their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nKeep the foes directory beside Studio-Battles.tsv for attached enemy packs. Other packs must be installed separately. Attack, Heal and Wait actions are exported. Wait skips one charged turn. For scene battles choose Yes at the NPC prompt. Leave random battles enabled.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -1920,10 +1921,21 @@ function draw(n, a) {
     img.onload = paint;
     img.src = a.bg;
   }
+  let plate;
+  function cut(slot){
+    plate=null;
+    if(slot&&a.angles?.[slot]){
+      plate=new Image();
+      plate.onload=paint;
+      plate.src=a.angles[slot];
+    }
+    paint();
+  }
   function paint() {
     g.fillStyle = a.tint;
     g.fillRect(0, 0, 960, 540);
-    if (discView) {
+    if(plate?.naturalWidth)g.drawImage(plate,0,0,960,540);
+    else if (discView) {
       if (!decoded) {
         g.fillStyle = "white";
         g.font = "20px system-ui";
@@ -2101,7 +2113,7 @@ function draw(n, a) {
   }
   paint();
   initNpcImages(a, paint);
-  return { cv, paint };
+  return { cv, paint, cut };
 }
 function fieldView(mid, right) {
   if (nativePicking && nativePicking !== obj?.id) nativePicking = null;
@@ -2777,7 +2789,7 @@ function events(mid, right) {
   );
   if (!storyRoom(r) && (obj.nativeDoor || obj.nativeDonor))
     hint(mid,"Native story • Flag or Give sets a story flag. Require checks it. Take clears it. Use the same spelling on each object. A failed check cancels the whole interaction. Other commands work only in Studio.");
-  if(!r.independent&&storyRoom(r))hint(mid,"Disc map • Use room entry, native NPCs or native doors. Keep each walk on the original floor. Focus pans within the background.")
+  if(!r.independent&&storyRoom(r))hint(mid,"Disc map • Use room entry, native NPCs or native doors. Walks follow connected floor triangles. Camera cut switches artwork. Focus returns to the original view.")
   if(r.independent)hint(mid,"Game content • Questions up to 26 characters, answers up to 12. Choose native models and exits in Field. Use plain English text.");
   if(obj.kind==="Event"){
     field(mid,"Sequence name",obj,"name");
@@ -2790,7 +2802,7 @@ function events(mid, right) {
   const targets=kind=>r.objects.filter(x=>x.kind===kind);
   const decisions=p.rooms.flatMap(room=>room.objects.flatMap(o=>o.events.filter(e=>e.op==="Decision").flatMap(e=>
     ["yes","no"].map(k=>({id:e.key+"/"+k,name:room.name+" · "+(e.value||"Question")+" → "+e[k]})))));
-  const titles={Inventory:"Give inventory item",Choice:"Yes or stop",Decision:"Dialogue choice",MoveNPC:"Move NPC",Battle:"Start battle",Unlock:"Unlock door",Give:"Give story key",Focus:"Camera focus",Say:"Dialogue",Walk:"Move player",Sound:"Play audio",Go:"Change room",Flag:"Set flag"};
+  const titles={Cut:"Camera cut",Inventory:"Give inventory item",Choice:"Yes or stop",Decision:"Dialogue choice",MoveNPC:"Move NPC",Battle:"Start battle",Unlock:"Unlock door",Give:"Give story key",Focus:"Camera focus",Say:"Dialogue",Walk:"Move player",Sound:"Play audio",Go:"Change room",Flag:"Set flag"};
   let list = obj.events,
     inputs = {
       Decision:"Question",
@@ -2808,6 +2820,7 @@ function events(mid, right) {
       Go: "Destination",
       Heal: "HP",
       Wait: "Seconds",
+      Cut: "Camera view",
       Focus: "Camera target (None resets)",
       Walk: "Walk toward marker",
       Fade: "Darkness % (0 restores view)",
@@ -2831,6 +2844,7 @@ function events(mid, right) {
       inputs[s.op],
       s,
       "value",
+      s.op==="Cut"?[0,1,2,3].map(i=>({id:String(i),name:i?"View "+i+(r.angles?.[i]?"":" · add image"):"Main view"})):
       s.op==="Inventory"?none(STUDIO_INVENTORY):
       s.op==="MoveNPC"?none(targets("NPC")):
       s.op==="Battle"?none(targets("Enemy")):
@@ -2845,6 +2859,16 @@ function events(mid, right) {
               ? "textblock"
               : null,
     );
+    if(s.op==="Cut"&&Number(s.value)){
+      const slot=Number(s.value),src=r.angles?.[slot];
+      if(src){const preview=$("img",box);preview.src=src;preview.style.width="100%"}
+      btn(box,src?"Replace view artwork":"Choose view artwork",()=>pick("image/png,image/jpeg,image/webp",async f=>{
+        const url=await data(f);
+        edit(()=>{r.angles??={};r.angles[slot]=url});
+      }));
+      hint(box,r.independent?"Use the matching "+slot*90+"° view.":"Use artwork aligned to the existing actors. A cut changes the background only.");
+      hint(box,"This view is shared by all cuts to slot "+slot+" in this room. Add Wait to hold the shot.");
+    }
     if(s.op==="Inventory"){
       const input=$("input",box);
       input.type="search";
@@ -2905,7 +2929,7 @@ function events(mid, right) {
     ["Conversation",["Say","Decision","Choice"]],
     ["Action",["MoveNPC","Walk","Battle","Unlock","Go"]],
     ["Progress",["Inventory","Give","Take","Require","Flag","Heal","End"]],
-    ["Cutscene",["Focus","Sound","Wait","Fade"]]
+    ["Cutscene",["Cut","Focus","Sound","Wait","Fade"]]
   ];
   function append(...steps){
     edit(()=>list.push(...steps));
@@ -2917,7 +2941,7 @@ function events(mid, right) {
   for(const [title,ops] of groups){
     h(right,title);
     for(const op of ops)btn(right,"＋ "+(native?op:titles[op]||op),()=>append({
-      op,value:({Heal:10,Wait:1,Fade:100})[op]??"",
+      op,value:({Cut:"1",Heal:10,Wait:1,Fade:100})[op]??"",
       ...(op==="Decision"?{key:id(),yes:"Yes",no:"No"}:{}),
       ...(op==="MoveNPC"?{x:r.x,y:r.y}:{})
     }));
@@ -2978,7 +3002,7 @@ function nativeContentView(left, mid, right) {
   const scripted=p.rooms.filter(storyRoom).flatMap(a=>a.objects)
     .filter(o=>o.events.length&&(!(o.nativeDonor||o.nativeDoor)||!simpleStory(o)||o.locked));
   if(exported)hint(visual,scripted.length+" visual sequences · "+exported.clips.size+" recordings");
-  hint(visual,"Requires the 0.26 game. Use Give inventory item for equipment or Give story key for a flag. Native battles need an enemy pack. Fade darkens the background.");
+  hint(visual,"Requires the 0.27 game. Use Give inventory item for equipment or Give story key for a flag. Native battles need an enemy pack. Fade darkens the background.");
   const skipped=p.rooms.filter(a=>!a.independent&&((!storyRoom(a)&&(a.music||a.ambience))||a.objects.some(o=>o.events.length&&!o.nativeDoor&&!o.nativeDonor&&!o.enter)));
   if(skipped.length)hint(visual,"Some events or audio lack a native map or supported trigger. Check "+skipped.map(a=>a.name).join(", ")+".");
   const editTools=row(visual);
@@ -3849,7 +3873,7 @@ function playView() {
     render();
   });
   let stats = hint(mid, ""),
-    { paint, cv } = draw(mid, a),
+    { paint, cv, cut } = draw(mid, a),
     box = card(mid),
     keys = new Set(),
     focus = null,
@@ -3916,6 +3940,7 @@ function playView() {
   }
   let portrait;
   function idle() {
+    cut(0);
     if (portrait) {
       portrait.remove();
       portrait = null;
@@ -4048,7 +4073,12 @@ function playView() {
           );
           await new Promise((resolve) => (wait = setTimeout(resolve, 360)));
           break;
+        case "Cut":
+          cv.style.transform="none";
+          cut(Number(v));
+          break;
         case "Focus": {
+          if(!a.independent)cut(0);
           let target = state.npcPositions[v] || a.objects.find((x) => x.id === v);
           cv.style.transformOrigin = target
             ? target.x / 9.6 + "% " + target.y / 5.4 + "%"

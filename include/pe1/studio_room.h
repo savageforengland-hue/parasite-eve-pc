@@ -12,6 +12,6 @@ typedef struct StudioField {
     int zoom, pan_x, pan_y; /* zoom above 100%, offset in native pixels */
 } StudioField;
 extern StudioField *g_StudioField;
-typedef struct StudioPan {int active,x,y;} StudioPan;
+typedef struct StudioPan {int active,x,y,plate;} StudioPan;
 extern StudioPan g_StudioPan;
 #endif

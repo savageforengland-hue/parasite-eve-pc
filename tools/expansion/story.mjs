@@ -118,6 +118,12 @@ export function compileStory(project,world,projectDisc){
             if(n<0||(e.op==="Fade"&&n>100))fail("Check "+e.op);
             emit(e.op,n);break;
           }
+          case "Cut":{
+            const view=Number(v);
+            if(!Number.isInteger(view)||view<0||view>3||(view&&!room.angles?.[view]))
+              fail("Attach artwork to the selected camera view.");
+            emit("cut",view);break;
+          }
           case "Focus":{
             const t=v?find(v):null;
             if(t&&!room.independent){

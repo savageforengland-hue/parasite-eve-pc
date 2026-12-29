@@ -11,8 +11,9 @@ npc.update(choiceEnabled=False,events=[],route=[])
 door.update(locked=True,events=[dict(op='Require',value='Pass')])
 enemy=dict(kind='Enemy',name='Guard',enemyId=p['enemies'][0]['id'],id='guard',events=[],**npc['battleSpawn'])
 def step(op,value='',**kw):return dict(op=op,value=value,**kw)
+p["rooms"][0]["angles"]={"1":r["bg"]}
 p["rooms"][0]["objects"].append(dict(kind="Event",id="disc-intro",name="Arrival",enter=True,x=420,y=300,
-    events=[step("Inventory","9"),step("Wait",1)]))
+    events=[step("Inventory","9"),step("Cut","1"),step("Wait",1),step("Cut","0")]))
 steps=[step('Wait',5),step('Fade',50),step('Focus',npc['id']),step('Fade',0),
        step('MoveNPC',npc['id'],x=620,y=380),step('Walk',npc['id']),
        step('Focus'),step('Sound','fx'),step('Decision','Help the passenger?',yes='Help',no='Leave',key='help'),
@@ -41,6 +42,7 @@ with sync_playwright() as pw:
  print(page.locator('article').inner_text()[-450:],flush=True)
  with page.expect_download() as d:click('Save game content ZIP')
  with zipfile.ZipFile(d.value.path()) as z:
-  assert 'audio/A003.wav' in z.namelist()
+  assert 'fields/M002-C128.png' in z.namelist()
+  assert 'audio/A003.wav'  in z.namelist()
   z.extractall(folder)
  print((folder/'Studio-Story.tsv').read_text())

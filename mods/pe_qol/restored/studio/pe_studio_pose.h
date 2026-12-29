@@ -72,16 +72,21 @@ static void restore_pose(StudioNpc *a){
 }
 
 /* Cache the corridor for each patrolling actor until its next authored stop. */
+static PeStudioMesh disc_mesh;
+static const PeStudioMesh *route_mesh(int room){
+    if(floors[room])return floors[room];
+    return studio_disc_mesh(&disc_mesh,g_CollisionDb,g_CollisionPlaneTable!=NULL)?&disc_mesh:NULL;
+}
 static StudioPath patrol_paths[PE_NPC_MAX_SLOTS];
 static int patrol_step(StudioNpc *a,double *x,double *z,int *yaw){
     PeStudioRoute *r=&a->route;
     int slot=pose_slots[a-s_rows];
-    if(slot<0||!floors[a->room])return pe_studio_route_step(r,3,x,z,yaw);
+    if(slot<0)return pe_studio_route_step(r,3,x,z,yaw);
     StudioPath *path=patrol_paths+slot;
     if(r->count<2)return 0;
     if(path->next==path->count){
         PeStudioPoint here={(int)r->x,(int)r->z};
-        if(!studio_path(path,floors[a->room],here,r->points[r->target])){
+        if(!studio_path(path,route_mesh(a->room),here,r->points[r->target])){
             a->route_blocked=1;
             return 0;
         }

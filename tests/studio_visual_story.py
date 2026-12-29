@@ -9,12 +9,13 @@ if "--large-cast" in sys.argv:
  actors=content/"Studio-NPCs.tsv"
  walker=next(line for line in actors.read_text().splitlines() if "Walker" in line)
  with actors.open("a") as f:
-    for number in range(2,10):
+    for number in range(2,17):
         f.write(walker.replace("Walker",f"Cast{number}")+"\n")
  story=content/"Studio-Story.tsv"
  question="451\t0\t0\task\t"
  assert question in story.read_text()
- story.write_text(story.read_text().replace(question,"451\t0\t0\twalk\t9\t372\t-300\t-\n"+question,1))
+ moves="".join(f"451\t0\t0\twalk\t{i}\t{410-i}\t{-278-i}\t-\n" for i in range(2,17))
+ story.write_text(story.read_text().replace(question,moves+question,1))
 os.environ.update(PE_STUDIO_FIELDS=str(content/'fields'),PE_STUDIO_ROOMS=str(content/'Studio-Rooms.tsv'),
                   PE_STUDIO_DOORS=str(content/'Studio-Doors.tsv'),PE_STUDIO_NPCS=str(content/'Studio-NPCs.tsv'),PE_STUDIO_ENEMIES=str(content/'Studio-Battles.tsv'))
 g=Game(Path(os.environ.get('PE_STUDIO_TEST_EXE','build/studio/addons/parasite-eve-pc')).resolve(),str(disc),root/'play')
@@ -29,7 +30,7 @@ try:
  assert "Studio inventory grant 9" in (g.config/"pe_mods.log").read_text()
  g.ask('place 69992448 -344195072')
  g.press(CROSS,120)
- g.adv(420)
+ g.adv(560)
  assert g.room()["map"]=="451"
  g.raw("capture ../choice")
  log=(g.config/"pe_mods.log").read_text()

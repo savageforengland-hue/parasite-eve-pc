@@ -1,4 +1,4 @@
-# Expansion Studio 0.26.0 • Offline desktop preview
+# Expansion Studio 0.27.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -44,9 +44,9 @@ Choose **Use as music** or **Use as ambience** for the current room. Enable Loop
 
 A linked disc map supports first-entry events, native NPCs and native doors. Dialogue, choices, inventory, flags, sound, room music, ambience, waits, healing, unlocking and transfers use the native game. First entry applies to the map across its camera views. Original disc scripts remain active.
 
-Disc events also support walking, scripted battles, camera focus and fades. Select the matching original view and load the disc before export. Focus pans within the available background. For a corner, add a separate walk to each turning point. Each straight segment must stay on the floor. Avoid overlapping floors, barriers and scenes controlled by the original script.
+Disc events also support walking, scripted battles, camera focus and fades. Select the matching original view and load the disc before export. Focus pans within the available background. Walks and patrols follow connected native triangles. Use Camera cut to show up to three extra images, Wait to hold a view and Main view to return. Match the original perspective for actors. Independent rooms use quarter turns. Avoid overlapping floors, barriers and scenes controlled by the original script.
 
-Use an independent room for automatic triangular routing and free-standing event markers. Place route targets on connected triangles. Shared edges connect floors. Touching at a corner is insufficient. Recheck narrow triangles after projecting the floor into native coordinates. Routes do not avoid moving actors or handle stairs between overlapping floors.
+Use an independent room for free-standing event markers. Place route targets on connected triangles. Shared edges connect floors. Touching at a corner is insufficient. Recheck narrow triangles after projecting the floor into native coordinates. Routes do not avoid moving actors or handle stairs between overlapping floors.
 
 ## Keep matching saves
 
@@ -171,7 +171,7 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Exchange Station · Expansion Studio 0.26.0
+# Exchange Station · Expansion Studio 0.27.0
 
 ## Play the example
 
