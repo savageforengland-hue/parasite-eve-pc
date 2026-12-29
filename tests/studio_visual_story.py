@@ -12,6 +12,9 @@ def check_save(packed):
  schema=int((content/"Studio-Story.tsv").read_text().splitlines()[0].split()[1])
  assert struct.pack("<IB",schema,packed) in data[0x1c90:], "Missing decision or incorrect lock state"
 try:
+ g.adv(90)
+ print("Bag",g.ask("bag"),flush=True)
+ assert "Studio inventory grant 9" in (g.config/"pe_mods.log").read_text()
  g.ask('place 69992448 -344195072')
  g.press(CROSS,120)
  g.adv(420)
@@ -23,7 +26,7 @@ try:
  if "--decline" in sys.argv:
     g.press(64,12)
     g.press(CROSS,90)
-    check_save(0x24)
+    check_save(0x91)
     g.ask("place 35848192 7143424")
     g.press(CROSS,120)
     assert g.room()["map"]=="451"

@@ -1,3 +1,4 @@
+export const storyRoom=r=>r.independent||r.source?.map||r.nativeSource?.map||r.nativeVirtual;
 export const simpleStory=o=>o.events.every(e=>!e.when&&["Require","Flag","Give","Take"].includes(e.op));
 export function legacyNames(p){
   return [...new Set(p.rooms.flatMap(r=>r.objects)
@@ -11,15 +12,15 @@ export function compileStory(project,world){
   const objects=project.rooms.flatMap(r=>r.objects);
   const npcs=objects.filter(o=>o.kind==="NPC"&&o.nativeDonor);
   const doors=objects.filter(o=>o.kind==="Door"&&o.nativeDoor);
-  const decisions=new Set(project.rooms.filter(r=>r.independent).flatMap(r=>r.objects).flatMap(o=>o.events.filter(e=>e.op==="Decision").map(e=>e.key)));
+  const decisions=new Set(project.rooms.filter(storyRoom).flatMap(r=>r.objects).flatMap(o=>o.events.filter(e=>e.op==="Decision").map(e=>e.key)));
   const slot=name=>{
     if(name.startsWith("item/")&&legacy.includes(name.slice(5)))return 129+legacy.indexOf(name.slice(5));
     if(!keys.has(name))keys.set(name,keys.size+1);
     if(keys.size>128)throw Error("Native story needs more than 128 saved values.");
     return keys.get(name);
   };
-  for(const room of project.rooms.filter(r=>r.independent)){
-    const number=room.nativeVirtual;
+  for(const room of project.rooms.filter(storyRoom)){
+    const number=room.nativeVirtual||room.source?.map||room.nativeSource?.map;
     let label=room.name,condition=0,answer=0;
     const fail=reason=>{throw Error(label+" • "+reason)};
     function text(value,max=256){
@@ -54,6 +55,7 @@ export function compileStory(project,world){
     for(const o of room.objects){
       label=room.name+" / "+o.name;
       if((o.nativeDonor||o.nativeDoor)&&simpleStory(o)&&!o.locked)continue;
+      if(!room.independent&&!(o.kind==="Event"&&o.enter)&&!o.nativeDoor&&!o.nativeDonor)continue;
       if(o.kind==="Wall"||(!o.events.length&&!o.locked&&o.kind!=="Item"))continue;
       if(o.kind==="Event"&&o.enter)emit("entry",slot("entry/"+o.id));
       else if(o.kind==="NPC"){
@@ -79,7 +81,14 @@ export function compileStory(project,world){
           if(!decisions.has(k)||!["yes","no"].includes(branch))fail("Repair the missing decision.");
           condition=slot("choice/"+k);answer=branch==="yes"?1:2;
         }
+        if(!room.independent&&["Battle","MoveNPC","Walk","Focus","Fade"].includes(e.op))
+          fail(e.op+" requires an independent field. Use dialogue, inventory, audio or conditions on a disc map.");
         switch(e.op){
+          case "Inventory":{
+            const id=Number(v);
+            if(!Number.isInteger(id)||id<1||id>235)fail("Choose an inventory item.");
+            emit("Inventory",id);break;
+          }
           case "Choice":emit("ask",0,0,0,text(v,26)+"|Yes|No");break;
           case "Decision":
             if(!e.key||e.yes===e.no)fail("Choose two different answers.");

@@ -2,70 +2,13 @@
  * accepted. Paths are derived from the configured room manifest, never text. */
 #include <psyz/audio.h>
 #include "pe1/aya.h"
-typedef struct { FILE *file; SDL_AudioStream *stream; int loop; } StudioVoice;
-static StudioVoice voices[8];
-static int effect_voice;
-static FILE *studio_file(const char *name){
-    const char *base=SDL_getenv("PE_STUDIO_ROOMS");
-    if(!base || !*base)return NULL;
-    const char *p=base+strlen(base);
-    while(p>base && p[-1]!='/' && p[-1]!='\\')p--;
-    char path[4096];
-    if((size_t)(p-base)+strlen(name)>=sizeof path)return NULL;
-    memcpy(path,base,p-base);
-    strcpy(path+(p-base),name);
-    return pe_file_open(path,"rb");
-}
-static void voice_close(StudioVoice *v){
-    if(v->stream)SDL_DestroyAudioStream(v->stream);
-    if(v->file)fclose(v->file);
-    *v=(StudioVoice){0};
-}
-static void SDLCALL voice_feed(void *user,SDL_AudioStream *stream,int request,int total){
-    (void)total;
-    StudioVoice *v=user;
-    unsigned char chunk[8192];
-    while(request>0){
-        size_t n=fread(chunk,1,request>8192?8192:request,v->file);
-        if(!n){
-            if(!v->loop || ferror(v->file) || fseek(v->file,44,SEEK_SET))return;
-            n=fread(chunk,1,request>8192?8192:request,v->file);
-            if(!n)return;
-        }
-        if(!SDL_PutAudioStreamData(stream,chunk,(int)n))return;
-        request-=(int)n;
-    }
-}
-static unsigned wav16(const unsigned char *p){return p[0]|(unsigned)p[1]<<8;}
-static unsigned wav32(const unsigned char *p){return wav16(p)|wav16(p+2)<<16;}
-static int voice_start(int channel,int number,int loop){
-    char path[32];
-    if(number<1||number>128)return 0;
-    snprintf(path,sizeof path,"audio/A%03d.wav",number);
-    StudioVoice *v=voices+channel;
-    voice_close(v);
-    v->file=studio_file(path);
-    if(!v->file)return 0;
-    unsigned char h[44];
-    SDL_AudioSpec spec={.format=SDL_AUDIO_S16LE,.channels=2,.freq=44100};
-    if(fread(h,1,44,v->file)!=44 || memcmp(h,"RIFF",4) ||
-       memcmp(h+8,"WAVEfmt ",8)||memcmp(h+36,"data",4)||
-       wav32(h+16)!=16||wav16(h+20)!=1||wav16(h+22)!=2||
-       wav32(h+24)!=44100||wav16(h+34)!=16||
-       wav32(h+40)<4||wav32(h+40)%4||wav32(h+40)>105840000||
-       fseek(v->file,0,SEEK_END)||ftell(v->file)!=44L+wav32(h+40)||
-       fseek(v->file,44,SEEK_SET))goto bad;
-    if(!SDL_WasInit(SDL_INIT_AUDIO)&&!SDL_InitSubSystem(SDL_INIT_AUDIO))goto bad;
-    v->loop=loop;
-    v->stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,voice_feed,v);
-    if(v->stream && SDL_SetAudioStreamGain(v->stream,Psyz_AudioGetOutputVolume()/100.0f)
-       && SDL_ResumeAudioStreamDevice(v->stream)){pe_mod_log("pe_qol","Studio audio A%03d channel %d",number,channel);return 1;}
-bad:
-    pe_mod_log("pe_qol","Studio audio error %s",SDL_GetError());
-    voice_close(v);
-    return 0;
-}
-
+#include "pe1/inventory.h"
+#include "pe1/inventory_queries.h"
+#include "pe_game.h"
+#include "pe_studio_path.h"
+static StudioPath movement;
+static int moving_step=-1;
+#include "pe_studio_voice.h"
 typedef struct {
     int room,condition,answer,a,b,c;
     char op[12],text[257];
@@ -109,7 +52,7 @@ static int parse_program(FILE *file){
         int n=0;
         if(sscanf(line,"%5d\t%5d\t%5d\t%11[a-zA-Z]\t%6d\t%6d\t%6d%n",
             &step->room,&step->condition,&step->answer,step->op,&step->a,&step->b,&step->c,&n)!=7||
-            line[n]!='\t'||step->room<451||step->room>999||
+            line[n]!='\t'||step->room<1||step->room>999||
             step->condition<0||step->condition>128||step->answer<0||step->answer>2||
             abs(step->a)>32767||abs(step->b)>32767||abs(step->c)>32767)return 0;
         char *text=line+n+1;
@@ -124,7 +67,7 @@ static int parse_program(FILE *file){
         }else{
             if(active!=step->room)return 0;
             if(OP("stop"))active=0;
-            else if(!(OP("ask")||OP("Say")||OP("End")||OP("Give")||OP("Take")||OP("Flag")||
+            else if(!(OP("ask")||OP("Say")||OP("End")||OP("Inventory")||OP("Give")||OP("Take")||OP("Flag")||
                 OP("reward")||OP("Require")||OP("sound")||OP("unlock")||OP("go")||OP("battle")||OP("Heal")||
                 OP("Wait")||OP("Fade")||OP("focus")||OP("walk")))return 0;
         }
@@ -144,6 +87,7 @@ static void program_load(void){
     pe_mod_log("pe_qol","Studio visual story: %d instructions",program_count);
 }
 static void program_scene(int room){
+    moving_step=-1;
     pc=-1;entry_error=delay_frames=waiting_battle=0;program_room=room;
     if(g_StudioField)g_StudioField->darkness=0;
     for(int i=0;i<8;i++)voice_close(voices+i);
@@ -155,6 +99,7 @@ static void program_scene(int room){
     }
 }
 static int program_stop(const char *reason){
+    moving_step=-1;
     pc=-1;waiting_battle=delay_frames=0;
     if(g_StudioField){camera_cut(0);g_StudioField->darkness=0;}
     if(reason)pe_restored_text_show(reason);
@@ -205,13 +150,25 @@ static int program_move(StudioStep *step){
     }
     if(!actor)return program_stop(NULL);
     int x=npc?(int)npc->route.x:actor->pos_x>>16,z=npc?(int)npc->route.z:actor->pos_z>>16;
-    int dx=step->b-x,dz=step->c-z;
+    if(moving_step!=pc){
+        if(!studio_path(&movement,floors[step->room],(PeStudioPoint){x,z},(PeStudioPoint){step->b,step->c}))
+            return program_stop("No connected path.");
+        moving_step=pc;
+    }
+    PeStudioPoint goal=movement.point[movement.next];
+    int dx=goal.x-x,dz=goal.z-z;
     int distance=SDL_max(abs(dx),abs(dz));
     if(distance>8){dx=dx*8/distance;dz=dz*8/distance;pc--;}
+    else if(++movement.next<movement.count)pc--;
+    else moving_step=-1;
     x+=dx;z+=dz;
     if(!studio_floor(x,z))return program_stop("Movement blocked.");
     if(npc){
         npc->route.x=x;npc->route.z=z;
+        if(dx||dz)npc->current_yaw=(int)lround(atan2(dx,dz)*4096/(2*3.141592653589793))&4095;
+        save_pose(npc);
+        int slot=pose_slots[npc-s_rows];
+        if(slot>=0){patrol_paths[slot].next=patrol_paths[slot].count=0;npc->route_blocked=0;}
         pe_npc_set_pose(npc->handle,x,npc->y,z,npc->current_yaw);
     }else{
         PeStudioMesh *mesh=floors[step->room];
@@ -228,7 +185,7 @@ static int program_move(StudioStep *step){
     return 1;
 }
 static int program_tick(int room,uint32_t pressed,int x,int z){
-    if(!program_count||room!=program_room||!g_StudioField)return 0;
+    if(!program_count||room!=program_room||room<1||room>999)return 0;
     if(pc<0){
         for(int i=0;i<program_count;i++){
             StudioStep *step=program+i;
@@ -258,7 +215,14 @@ static int program_tick(int room,uint32_t pressed,int x,int z){
         if(start>=0&&!strcmp(program[start].op,"area"))set_value(program[start].c,1);
         return program_stop(NULL);
     }
-    if(OP("ask")){
+    if(!g_StudioField&&(OP("walk")||OP("Fade")||OP("battle")||OP("focus")))
+        return program_stop("Needs an independent room.");
+    if(OP("Inventory")){
+        if(a<1||a>235||!pe_base_item(a))return program_stop("Unknown inventory item.");
+        Inv_SelectActiveList(0);
+        if(Inv_AddItem(a)!=0)return program_stop("No room for this item.");
+        pe_mod_log("pe_qol","Studio inventory grant %d",a);
+    }else if(OP("ask")){
         char question[257];strcpy(question,step->text);
         char *yes=strchr(question,'|'),*no=yes?strchr(yes+1,'|'):NULL;
         if(!no)return program_stop("Invalid question.");
@@ -297,7 +261,7 @@ static int program_tick(int room,uint32_t pressed,int x,int z){
         program_stop(NULL);
         if(a<1||a>999||!studio_has_room(a))return program_stop("Room unavailable.");
         uint32_t token=pe_studio_door_token(a,g_Base32CharTable);
-        if(token)pe_restored_transfer(token,(uint32_t)s_room_carriers[room],"studio-event");
+        if(token)pe_restored_transfer(token,(uint32_t)(room<=450?room:s_room_carriers[room]),"studio-event");
     }
     return 1;
 }

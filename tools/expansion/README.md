@@ -1,4 +1,4 @@
-# Expansion Studio 0.24.0 • Offline desktop preview
+# Expansion Studio 0.25.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -7,9 +7,9 @@ Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStud
 1. In **Field**, add an NPC, an enemy and a door. Set the door's destination. Place the exit away from the NPC's stopping point. For this exercise use a door without existing item requirements.
 2. Open **Story → Events**. Select your room and click **＋ Room entry**. This creates a sequence that runs on the first visit. To start on interaction instead, select an existing object in the left column.
 3. Add **Dialogue choice**. Ask “Help the passenger?” and name the answers “Help” and “Leave”. Studio remembers which answer the player chose.
-4. Add **Move NPC**, choose the passenger and enter X and Y or copy a marker position. The NPC moves in a straight line. Check that the entire path is walkable. A patrol resumes afterwards.
+4. Add **Move NPC**, choose the passenger and enter X and Y or copy a marker position. Choose a reachable location on the same connected floor. A patrol resumes afterwards.
 5. Add **Cutscene** to insert camera focus, dialogue, a pause and a camera reset. Select the speaker and fill in the line. Add **Play audio** and use the arrows to position it before the dialogue.
-6. Add **Start battle** and select the enemy. Add **Give item** and enter “Pass”. Add **Unlock door**, select the exit and tick **Start this door locked**. This lock is independent of any other door requirements.
+6. Add **Start battle** and select the enemy. Add **Give story key** and enter “Pass”. Add **Unlock door**, select the exit and tick **Start this door locked**. This lock is independent of any other door requirements.
 7. On each step meant only for the Help branch, set **Run if** to the Help answer. Leave shared steps on **Always**. You can use an earlier answer in another room. A retreat ends the sequence before the reward. First-entry events run once, so use an interactable event for a retryable fight.
 8. Press **Test room** and try each answer. After winning, use **Save progress** to preserve the answer, item and door state. Project Save stores the design separately.
 
@@ -26,15 +26,30 @@ Choose **Use as music** or **Use as ambience** for the current room. Enable Loop
 1. In **Field**, open an independent room with a background, triangular walk mesh, entrance and native exit. Enable a native model on the NPC and a native destination on the door.
 2. In **Assets → Music** and **Assets → Sounds**, import your own recordings. Trim and set the levels. Choose **Use as music** or **Use as ambience** for the current room. Enable Loop for repeating recordings.
 3. In **Story → Events**, add **Room entry**. Add **Play audio** for a one-shot effect. Add **Dialogue choice** and set two different answers. Set **Run if** on every step that should depend on an answer.
-4. Add **Move NPC**, choose an actor, and pick a reachable destination. Both NPC and player movement follow straight lines. Place all targets on the floor and check intervening triangles. Focus uses the authored marker position. Fade darkens the background.
-5. Choose **Start battle** and an enemy linked to a native pack. Add **Give item** and **Unlock door** after it. Enable the starting lock on that door. Victory resumes the sequence. A retreat cancels the rest. Use a repeatable interaction for fights that must be retried.
+4. Add **Move NPC**, choose an actor, and pick a reachable destination. Both scripted NPC and player movement use connected floor triangles. Place all targets on the floor and check intervening triangles. Focus uses the authored marker position. Fade darkens the background.
+5. Choose **Start battle** and an enemy linked to a native pack. Add **Give story key** and **Unlock door** after it. Enable the starting lock on that door. Victory resumes the sequence. A retreat cancels the rest. Use a repeatable interaction for fights that must be retried.
 6. Choose **Game content → Install into bundled game**. Restart through **Start bundled game**. Turn on All mods, PE Enhancements, RE rooms and Enemy import in F1 and restart after changing settings. Enter from the configured source map. Use a separate test save.
 
 ### Scope
 
-Independent rooms use Studio-Story.tsv and the audio folder next to Studio-Rooms.tsv. Original disc rooms keep the earlier flag commands. Avoid combining the older native Yes/No scene prompt with visual sequences on the same NPC. An item represents a story key and does not grant native weapons or consumables. End displays the final text and returns control. Standard event markers activate with the interaction button nearby.
+### Give equipment on a real map
 
-The game stores decisions, first visits, locks and story keys in optional save records. Keep the matching content with the save. Reordering or adding decisions may change the record layout. Mid-sequence resumption and exact actor positions after loading are not supported.
+1. Open a disc map in **Scenes → Disc scenes** and add it to your project. Select the linked room.
+2. Open **Story → Events → Room entry**. Add **Give inventory item**. Type a category, item name or number into the filter, then select the item from the list.
+3. Choose **Game content → Install into bundled game**. Enter the map with free space in the inventory. The action runs on the first visit when normal field input is available.
+4. For a reusable pickup, attach the action to a native NPC instead. Repeated interactions can grant additional items. If the bag is full, a failed grant ends that interaction. A first-visit event will not retry automatically.
+
+**Give story key** keeps the old Give action. Use it for Require and Take conditions. **Give inventory item** adds an item through the game’s own inventory system. The Studio preview shows the item name. Use the game to test stats, stacking and capacity.
+
+## Choose a trigger
+
+A linked disc map supports first-entry events, native NPCs and native doors. Dialogue, choices, inventory, flags, sound, room music, ambience, waits, healing, unlocking and transfers use the native game. First entry applies to the map across its camera views. Original disc scripts remain active.
+
+Use an independent room for triangular routing, free-standing event markers, scripted battles, camera focus and fades. Place route targets on connected triangles. Shared edges connect floors. Touching at a corner is insufficient. Recheck narrow triangles after projecting the floor into native coordinates. Routes do not avoid moving actors or handle stairs between overlapping floors.
+
+## Keep matching saves
+
+The game can store the current room’s first eight native NPCs, including their integer floor coordinates, facing and patrol targets. A moving patrol resumes after load. Exact animation frames and unfinished event sequences are not saved. If the roster or floor changes, the game can fall back to the authored position. Optional records depend on free space in the game’s save extension. Use a separate test save when editing a room or changing its event order.
 
 Use plain English text, up to 26 characters per question, 12 per answer and 256 per dialogue line. The export supports 128 saved values, 2,048 instructions and 128 recordings with a 128 MB combined WAV limit. Two room streams and six effect channels play through SDL. The game can still play its own soundtrack. Avoid clipping by lowering the two room levels before exporting.
 
@@ -155,7 +170,7 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Exchange Station · Expansion Studio 0.24.0
+# Exchange Station · Expansion Studio 0.25.0
 
 ## Play the example
 

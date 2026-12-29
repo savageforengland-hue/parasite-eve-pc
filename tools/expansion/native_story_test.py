@@ -11,8 +11,10 @@ npc.update(choiceEnabled=False,events=[],route=[])
 door.update(locked=True,events=[dict(op='Require',value='Pass')])
 enemy=dict(kind='Enemy',name='Guard',enemyId=p['enemies'][0]['id'],id='guard',events=[],**npc['battleSpawn'])
 def step(op,value='',**kw):return dict(op=op,value=value,**kw)
+p["rooms"][0]["objects"].append(dict(kind="Event",id="disc-intro",name="Arrival",enter=True,x=420,y=300,
+    events=[step("Inventory","9"),step("Wait",1)]))
 steps=[step('Wait',5),step('Fade',50),step('Focus',npc['id']),step('Fade',0),
-       step('MoveNPC',npc['id'],x=665,y=336),step('Walk',npc['id']),
+       step('MoveNPC',npc['id'],x=620,y=380),step('Walk',npc['id']),
        step('Focus'),step('Sound','fx'),step('Decision','Help the passenger?',yes='Help',no='Leave',key='help'),
        step('Say','Thank you.',when='help/yes'),step('Battle','guard',when='help/yes'),
        step('Give','Pass',when='help/yes'),step('Unlock',door['id'],when='help/yes')]

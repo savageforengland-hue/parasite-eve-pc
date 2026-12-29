@@ -45,3 +45,14 @@ opening.events[0].yes="Yes";
 opening.events.push({op:"Sound",value:"missing"});
 assert.throws(compile,/audio clip/);
 console.log("Native story references, reward, shared audio and validation passed");
+const original={rooms:[{name:"Hall",source:{map:2},objects:[
+  {id:"visit",kind:"Event",enter:true,events:[{op:"Inventory",value:"9"}]}
+]}],sounds:[]};
+const disc=compileStory(original);
+assert.match(disc.script,/2\t0\t0\tInventory\t9/);
+const event=original.rooms[0].objects[0].events[0];
+event.value="236";
+assert.throws(()=>compileStory(original),/inventory item/);
+event.op="MoveNPC";
+assert.throws(()=>compileStory(original),/independent field/);
+console.log("Disc map entry and inventory checks passed");

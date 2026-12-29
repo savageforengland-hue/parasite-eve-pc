@@ -245,6 +245,8 @@ static int read_field(FILE *file,int room,char *cursor) {
     return 0;
 }
 static void program_load(void);
+static void pose_init(void);
+static void save_pose(StudioNpc *npc);
 static void studio_init(const char *mod, int *enabled) {
     const char *path=SDL_getenv("PE_STUDIO_NPCS");
     for (int i=451;i<1000;i++) { free(fields[i].surface); free(floors[i]); floors[i]=NULL; }
@@ -253,6 +255,7 @@ static void studio_init(const char *mod, int *enabled) {
     pe_hook_add(PE_HOOK_SAVE_READ,story_loaded,NULL,PE_PRIORITY_NORMAL,mod);
     schema=0;
     program_load();
+    pose_init();
     registered=pe_save_register_conditional(&story_record)==0;
     s_module_enabled=enabled;
     s_count=0; s_door_count=0;
@@ -515,6 +518,7 @@ static int play_scene(int room) {
         if (line[1]=='w') scene.delay=(int)value;
         else {
             npc->current_yaw=(int)value;
+            save_pose(npc);
             pe_npc_set_pose(npc->handle,(int)npc->route.x,npc->y,(int)npc->route.z,(int)value);
         }
     } else if (!pe_restored_text_show(line)) scene.npc=NULL;
@@ -522,12 +526,16 @@ static int play_scene(int room) {
     return 1;
 }
 
+#include "pe_studio_pose.h"
 #include "pe_studio_program.h"
 static void studio_scene(int room) {
     program_scene(room);
     memset(&scene,0,sizeof scene);
     camera_cut(0);
+    int loading=pending_restore;
     start_tracking(room);
+    pose_scene(room,loading);
+    memset(patrol_paths,0,sizeof patrol_paths);
     for (int i=0;i<s_count;i++) {
         studio_actor_free(s_rows[i].actor);
         s_rows[i].actor=NULL;
@@ -548,11 +556,11 @@ static void studio_scene(int room) {
         }
         a->route.x=a->x; a->route.z=a->z; a->route.target=a->route.count>1 ? 1 : 0;
         a->route_blocked=0; a->route_logged=0;
-        if(a->handle>=0) s_active++;
+        if(a->handle>=0){s_active++;restore_pose(a);}
     }
 }
 /* A small per-frame step must remain on a native floor triangle. This is not
- * pathfinding and does not account for obstacles or multiple height levels. */
+ * a multi-level check and does not account for obstacles or multiple height levels. */
 static int studio_floor(int x, int z) {
     if (!g_CollisionDb || !g_CollisionDb->regionCount) return 0;
     for (unsigned region=0;region<g_CollisionDb->regionCount;region++) {
@@ -572,6 +580,7 @@ static int studio_floor(int x, int z) {
 }
 static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
     (void)y;
+    pose_admit(room);
     if (play_scene(room)||program_tick(room,pressed,x,z)) return;
     if (tracking && room==tracking && g_PlayerEntity) {
         progress.x=x;
@@ -581,7 +590,7 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
     for (int i=0;i<s_count;i++) {
         StudioNpc *a=&s_rows[i]; double nx,nz; int yaw;
         if (a->room!=room || a->handle<0 || a->route_blocked ||
-            !pe_studio_route_step(&a->route,3.0,&nx,&nz,&yaw)) continue;
+            !patrol_step(a,&nx,&nz,&yaw)) continue;
         if (!studio_floor((int)nx,(int)nz)) {
             a->route_blocked=1;
             pe_mod_log("pe_qol","Studio NPC %s route stopped at the native floor boundary",a->name);
@@ -593,6 +602,7 @@ static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
             a->route_logged=1;
         }
         a->current_yaw=yaw;
+        save_pose(a);
         pe_npc_set_pose(a->handle,(int)nx,a->y,(int)nz,yaw);
     }
     if ((pressed & PE_RESTORED_BTN_CROSS) && s_active) {
