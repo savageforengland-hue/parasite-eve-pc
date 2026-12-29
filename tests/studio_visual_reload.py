@@ -3,6 +3,7 @@ from pathlib import Path
 import os,sys
 from pedebug import game,flows
 disc1,disc2,content,source,work=[Path(v).resolve() for v in sys.argv[1:]]
+if (source/"content").is_dir():content=source/"content"
 ctl=source/'play'/'ctl'
 answer=next(line.split() for line in (ctl/'out').read_text().splitlines() if line.startswith('ok save-block '))
 files={'bu00/'+answer[2]:(ctl/'block.bin').read_bytes()}
@@ -27,5 +28,7 @@ with game.Session(exe,work,disc1=str(disc1),disc2=str(disc2),
     assert 'map='+expected+' ' in s.command('room')
     log=(work/"pe_mods.log").read_text()
     assert "Studio restored actor Walker at 306,-424" in log
+    if "Cast9" in (content/"Studio-NPCs.tsv").read_text():
+        assert "Studio restored actor Cast9 at 372,-300" in log
     assert not any("Studio event " in line and line.endswith(" Wait") for line in log.splitlines())
     print("Restored, exit led to",expected)

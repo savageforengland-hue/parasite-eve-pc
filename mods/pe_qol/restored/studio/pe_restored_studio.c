@@ -526,6 +526,7 @@ static int play_scene(int room) {
     return 1;
 }
 
+static void *studio_face(int x,int z);
 #include "pe_studio_pose.h"
 #include "pe_studio_program.h"
 static void studio_scene(int room) {
@@ -561,23 +562,26 @@ static void studio_scene(int room) {
 }
 /* A small per-frame step must remain on a native floor triangle. This is not
  * a multi-level check and does not account for obstacles or multiple height levels. */
-static int studio_floor(int x, int z) {
+static void *studio_face(int x, int z) {
     if (!g_CollisionDb || !g_CollisionDb->regionCount) return 0;
     for (unsigned region=0;region<g_CollisionDb->regionCount;region++) {
         if (!g_CollisionPlaneTable) {
             const CollisionFlatRegion *floor=g_RegionHeightTable.entries[region].flat;
             if (!floor) continue;
             for (unsigned i=0;i<floor->triangleCount;i++)
-                if (Geo_PointInTri(&g_CollisionDb->triangles.xz[floor->triangleIndices[i]],(s16)x,(s16)z)) return 1;
+                if (Geo_PointInTri(&g_CollisionDb->triangles.xz[floor->triangleIndices[i]],(s16)x,(s16)z))
+                    return &g_CollisionDb->triangles.xz[floor->triangleIndices[i]];
         } else {
             const CollisionPlaneRegion *floor=g_RegionHeightTable.entries[region].plane;
             if (!floor) continue;
             for (unsigned i=0;i<floor->triangleCount;i++)
-                if (Geo_PointInTri(&g_CollisionDb->triangles.xyz[floor->triangleIndices[i]].face,(s16)x,(s16)z)) return 1;
+                if (Geo_PointInTri(&g_CollisionDb->triangles.xyz[floor->triangleIndices[i]].face,(s16)x,(s16)z))
+                    return &g_CollisionDb->triangles.xyz[floor->triangleIndices[i]].face;
         }
     }
     return 0;
 }
+static int studio_floor(int x,int z){return studio_face(x,z)!=NULL;}
 static void studio_frame(int room, uint32_t pressed, int x, int y, int z) {
     (void)y;
     pose_admit(room);

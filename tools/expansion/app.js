@@ -495,8 +495,8 @@ function nativeRoomsText() {
   for (const room of p.rooms.filter(r => r.nativeVirtual)) {
     const source=room.source || room.nativeSource;
     if (room.independent && !room.bg) throw Error(room.name+" • Import a background.");
-    if (room.independent && room.objects.filter(o=>o.kind==="NPC" && o.nativeDonor).length>8)
-      throw Error(room.name+" • Choose up to eight native NPCs.");
+    if (room.independent && room.objects.filter(o=>o.kind==="NPC" && o.nativeDonor).length>16)
+      throw Error(room.name+" • Choose up to 16 native NPCs.");
     if (!Number.isInteger(room.nativeVirtual) || room.nativeVirtual<451 || room.nativeVirtual>999 || !room.bg || (!room.independent && (!source || !room.nativeSource)))
       throw Error(room.name + " needs a unique room number 451–999, an original disc template and a replacement background.");
     if (seen.has(room.nativeVirtual)) throw Error("Two Studio rooms use room number " + room.nativeVirtual + ".");
@@ -691,9 +691,9 @@ function nativeNpcsText(required = true) {
     const map = row.replace(/^@[^|]+\|/,"").split("\t")[0];
     perMap.set(map, (perMap.get(map) || 0) + 1);
   }
-  if ([...perMap.values()].some((count) => count > 8))
+  if ([...perMap.values()].some((count) => count > 16))
     throw Error(
-      "A native scene can have at most eight Studio NPCs. Other mods may use some slots.",
+      "A native scene can have at most 16 Studio NPCs. Other mods may use some slots.",
     );
   if (rows.length > 128)
     throw Error("Native NPC files can contain at most 128 entries.");
@@ -865,7 +865,26 @@ async function gameContentFiles() {
     if(pack.name!==e.nativePack)throw Error("Restore the original pack name for "+e.name);
     for(const [path,bytes] of Object.entries(pack.files))files["foes/E"+String(i).padStart(3,"0")+"/"+path]=bytes;
   }
-  const {clips,script}=compileStory(p,world);
+  const scenes=new Map();
+  compileStory(p,world,room=>{
+    scenes.set(room,null);
+    return {x:0,z:0};
+  });
+  for(const room of scenes.keys()){
+    const ref=room.source||room.nativeSource;
+    if(!discs.has(ref?.serial))throw Error(room.name+" • Open the source disc to project event positions.");
+    scenes.set(room,await resolveScene(ref));
+  }
+  const {clips,script}=compileStory(p,world,(room,t,name,camera)=>{
+    const scene=scenes.get(room);
+    if(camera){
+      const scale=Math.min(960/scene.width,540/scene.height);
+      return {x:Math.round((t.x-480)/scale),z:Math.round((t.y-270)/scale)};
+    }
+    const point=pickFloor(scene,t.x,t.y);
+    if(!point)throw Error(room.name+" • Place "+name+" on a walkable triangle in the original view.");
+    return {x:Math.round(point.x/65536),z:Math.round(point.z/65536)};
+  });
   if(script){
     files["Studio-Story.tsv"]=strToU8(script);
     if(!rooms)files["Studio-Rooms.tsv"]=strToU8("# Disc story and audio only.\n");
@@ -883,7 +902,7 @@ async function gameContentFiles() {
   if (!Object.keys(files).length)
     throw Error("Choose a native background, NPC, exit or imported enemy first.");
   files["READ-ME.txt"] = strToU8(
-    "Use the 0.25 game for visual scripts and audio. Keep Studio-Story.tsv and audio together. Give inventory item adds a base item. Give story key stores a flag. Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. Keep the actors folder beside Studio-NPCs.tsv for imported models. Disc NPCs use their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nKeep the foes directory beside Studio-Battles.tsv for attached enemy packs. Other packs must be installed separately. Attack, Heal and Wait actions are exported. Wait skips one charged turn. For scene battles choose Yes at the NPC prompt. Leave random battles enabled.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
+    "Use the 0.26 game for visual scripts and audio. Keep Studio-Story.tsv and audio together. Give inventory item adds a base item. Give story key stores a flag. Extract this ZIP into the Game/Studio-Content folder beside the bundled game executable. Start the game using Game/Start-Live. The first time, turn on All mods in F1 > Manage mods and restart. Enable RE rooms, PE Enhancements and Enemy import as needed.\n\nIndependent rooms use the Studio floor and camera. Legacy rooms keep their original scripts and collision. Exits lead between linked existing scenes and configured Studio rooms. Press the interact button near the sparkle. Destination entry and story behavior depend on the original room scripts, so test with a disposable save.\n\nNative interactions use Give or Flag to set story flags, Require to test them and Take to clear them. Use matching project files for each save. Keep the actors folder beside Studio-NPCs.tsv for imported models. Disc NPCs use their idle animation. Keep Disc 1 available. Check height and interaction in game. Native routes use separately selected points, loop to the start, and stop at floor boundaries. Movement uses the donor idle animation and a fixed height; test each route in game. Independent fields use Studio routes.\n\nKeep the foes directory beside Studio-Battles.tsv for attached enemy packs. Other packs must be installed separately. Attack, Heal and Wait actions are exported. Wait skips one charged turn. For scene battles choose Yes at the NPC prompt. Leave random battles enabled.\n\nTo remove these changes, move the extracted files out of Studio-Content. Restart the game after changes. Keep separate backups of your projects and game saves.\n",
   );
   return files;
 }
@@ -2758,7 +2777,7 @@ function events(mid, right) {
   );
   if (!storyRoom(r) && (obj.nativeDoor || obj.nativeDonor))
     hint(mid,"Native story • Flag or Give sets a story flag. Require checks it. Take clears it. Use the same spelling on each object. A failed check cancels the whole interaction. Other commands work only in Studio.");
-  if(!r.independent&&storyRoom(r))hint(mid,"Disc map • First-entry events, native NPCs and native doors can run dialogue, rewards, sound and conditions. Use an independent room for movement, camera steps and battles.");
+  if(!r.independent&&storyRoom(r))hint(mid,"Disc map • Use room entry, native NPCs or native doors. Keep each walk on the original floor. Focus pans within the background.")
   if(r.independent)hint(mid,"Game content • Questions up to 26 characters, answers up to 12. Choose native models and exits in Field. Use plain English text.");
   if(obj.kind==="Event"){
     field(mid,"Sequence name",obj,"name");
@@ -2892,13 +2911,12 @@ function events(mid, right) {
     edit(()=>list.push(...steps));
     queueMicrotask(()=>document.querySelector("article .card:last-child")?.scrollIntoView({block:"nearest"}));
   }
-  const discOnly=storyRoom(r)&&!r.independent&&(obj.enter||obj.nativeDoor||obj.nativeDonor);
-  if(!native&&!discOnly)btn(right,"＋ Cutscene",()=>append(
+  if(!native)btn(right,"＋ Cutscene",()=>append(
     {op:"Focus",value:targets("NPC")[0]?.id||obj.id},
     {op:"Say",value:""},{op:"Wait",value:1},{op:"Focus",value:""}));
   for(const [title,ops] of groups){
     h(right,title);
-    for(const op of ops.filter(op=>!discOnly||!["Focus","Battle","MoveNPC","Walk","Fade"].includes(op)))btn(right,"＋ "+(native?op:titles[op]||op),()=>append({
+    for(const op of ops)btn(right,"＋ "+(native?op:titles[op]||op),()=>append({
       op,value:({Heal:10,Wait:1,Fade:100})[op]??"",
       ...(op==="Decision"?{key:id(),yes:"Yes",no:"No"}:{}),
       ...(op==="MoveNPC"?{x:r.x,y:r.y}:{})
@@ -2923,7 +2941,7 @@ function nativeContentView(left, mid, right) {
   const problems = [];
   let exported;
   for (const check of [
-    () => {exported=compileStory(p,world)},
+    () => {exported=compileStory(p,world,()=>({x:0,z:0}))},
     () => nativeRoomsText(),
     () => nativeNpcsText(false),
     () => nativeDoorsText(false),
@@ -2960,7 +2978,7 @@ function nativeContentView(left, mid, right) {
   const scripted=p.rooms.filter(storyRoom).flatMap(a=>a.objects)
     .filter(o=>o.events.length&&(!(o.nativeDonor||o.nativeDoor)||!simpleStory(o)||o.locked));
   if(exported)hint(visual,scripted.length+" visual sequences · "+exported.clips.size+" recordings");
-  hint(visual,"Requires the 0.25 game. Use Give inventory item for equipment or Give story key for a flag. Native battles need an enemy pack. Fade darkens the background.");
+  hint(visual,"Requires the 0.26 game. Use Give inventory item for equipment or Give story key for a flag. Native battles need an enemy pack. Fade darkens the background.");
   const skipped=p.rooms.filter(a=>!a.independent&&((!storyRoom(a)&&(a.music||a.ambience))||a.objects.some(o=>o.events.length&&!o.nativeDoor&&!o.nativeDonor&&!o.enter)));
   if(skipped.length)hint(visual,"Some events or audio lack a native map or supported trigger. Check "+skipped.map(a=>a.name).join(", ")+".");
   const editTools=row(visual);
@@ -3305,6 +3323,31 @@ function library(left, mid, right) {
         loop: true,
       }),
     );
+  if(key==="sounds"){
+    let playing;
+    const stopCheck=()=>{playing?.stop();playing=null};
+    cleanup.push(stopCheck);
+    const controls=row(left);
+    for(const [channel,label] of ["Left","Right"].entries()){
+      btn(controls,label,async()=>{
+        ctx??=new AudioContext();
+        await ctx.resume();
+        stopCheck();
+        const buffer=ctx.createBuffer(2,Math.round(ctx.sampleRate*.55),ctx.sampleRate);
+        const data=buffer.getChannelData(channel);
+        let y=0;
+        for(let i=0;i<data.length;i++){
+          y=.8*y+.2*(Math.random()*2-1);
+          data[i]=.12*y*Math.sin(Math.PI*i/data.length);
+        }
+        playing=ctx.createBufferSource();
+        playing.buffer=buffer;
+        playing.connect(ctx.destination);
+        playing.start();
+      });
+    }
+    hint(left,"Speaker check • Start at low volume. Each button plays a short hiss on one side.");
+  }
   if (key === "sounds" || key === "models")
     btn(left, "＋ Import file", () =>
       pick(

@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 
-enum { PE_NPC_MAX_SLOTS = 8 };
+enum { PE_NPC_MAX_SLOTS = 16 };
 
 typedef struct PeNpcSpec {
     const char *owner;      /* owning mod/module tag for scoped despawn, e.g. "precinct" */

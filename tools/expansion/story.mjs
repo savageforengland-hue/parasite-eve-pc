@@ -6,7 +6,7 @@ export function legacyNames(p){
     .flatMap(o=>o.events.map(e=>e.value)))].sort();
 }
 // A bounded instruction stream. Only numeric asset IDs cross the file boundary.
-export function compileStory(project,world){
+export function compileStory(project,world,projectDisc){
   const rows=[], keys=new Map(), clips=new Map();
   const legacy=legacyNames(project);
   const objects=project.rooms.flatMap(r=>r.objects);
@@ -32,6 +32,14 @@ export function compileStory(project,world){
       if(![number,a,b,c].every(v=>Number.isInteger(v)&&Math.abs(v)<=32767))fail("Invalid "+op+" coordinates or value.");
       rows.push([number,condition,answer,op,a,b,c,line].join("\t"));
       if(rows.length>2048)fail("Native story limit is 2048 instructions.");
+    }
+    function position(t,name,camera=false){
+      if(room.independent)return world(room,t,name);
+      if(!camera&&Number.isInteger(t.nativeX)&&Number.isInteger(t.nativeZ))
+        return {x:t.nativeX,z:t.nativeZ};
+      if(!projectDisc||!Number.isFinite(t.x)||!Number.isFinite(t.y))
+        fail("Choose a position on the original scene for "+name+".");
+      return projectDisc(room,t,name,camera);
     }
     function clip(op,id){
       const track=project.sounds.find(x=>x.id===id);
@@ -69,7 +77,7 @@ export function compileStory(project,world){
       function battle(target){
         const enemy=project.enemies.find(x=>x.id===target.enemyId);
         if(!enemy?.nativePack)fail("Link "+target.name+" to an imported enemy pack.");
-        const q=world(room,target,target.name);
+        const q=position(target,target.name);
         emit("battle",q.x,q.z,slot("done/"+target.id),text(enemy.nativePack,31));
         const reward=enemy.reward??target.reward;
         if(reward)emit("reward",slot("item/"+text(reward)),slot("done/"+target.id));
@@ -81,8 +89,6 @@ export function compileStory(project,world){
           if(!decisions.has(k)||!["yes","no"].includes(branch))fail("Repair the missing decision.");
           condition=slot("choice/"+k);answer=branch==="yes"?1:2;
         }
-        if(!room.independent&&["Battle","MoveNPC","Walk","Focus","Fade"].includes(e.op))
-          fail(e.op+" requires an independent field. Use dialogue, inventory, audio or conditions on a disc map.");
         switch(e.op){
           case "Inventory":{
             const id=Number(v);
@@ -114,11 +120,15 @@ export function compileStory(project,world){
           }
           case "Focus":{
             const t=v?find(v):null;
+            if(t&&!room.independent){
+              const q=position(t,t.name,true);
+              emit("focus",65,q.x,q.z);break;
+            }
             emit("focus",t?65:0,t?Math.round((480-t.x)*.65/3):0,t?Math.round((270-t.y)*.65*224/540):0);break;
           }
           case "Walk":case "MoveNPC":{
             const npc=e.op==="MoveNPC"?index(npcs,find(v,"NPC")):0;
-            const q=world(room,npc?e:find(v),"movement destination");
+            const q=position(npc?e:find(v),"movement destination");
             emit("walk",npc,q.x,q.z);break;
           }
           default:fail("Unsupported command "+e.op);

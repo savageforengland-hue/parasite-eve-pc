@@ -21,6 +21,20 @@ with sync_playwright() as pw:
  temp=tempfile.TemporaryDirectory()
  root=Path(temp.name)
  menu('Assets').click();click('Sounds')
+ p.evaluate("""()=>{
+  window.probes=[];
+  const start=AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start=function(...args){
+   if(probes.length<2)probes.push([0,1].map(i=>this.buffer.getChannelData(i).some(v=>v!==0)));
+   return start.apply(this,args);
+  };
+ }""")
+ click("Left")
+ p.wait_for_function("probes.length===1")
+ click("Right")
+ p.wait_for_function("probes.length===2")
+ assert p.evaluate("probes")==[[True,False],[False,True]]
+ print("Speaker channel isolation passed",flush=True)
  with wave.open(str(root/'probe.wav'),'wb') as w:
   w.setparams((1,2,44100,0,'NONE',''))
   w.writeframes(b'\x00\x20'*44100)
@@ -33,6 +47,20 @@ with sync_playwright() as pw:
  p.get_by_label('Fade in (seconds)').fill('0.1');p.keyboard.press('Tab')
  click('Use as ambience')
  with p.expect_download() as d:click('Save WAV')
+ p.evaluate("""()=>{
+  window.probes=[];
+  const start=AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start=function(...args){
+   if(probes.length<2)probes.push([0,1].map(i=>this.buffer.getChannelData(i).some(v=>v!==0)));
+   return start.apply(this,args);
+  };
+ }""")
+ click("Left")
+ p.wait_for_function("probes.length===1")
+ click("Right")
+ p.wait_for_function("probes.length===2")
+ assert p.evaluate("probes")==[[True,False],[False,True]]
+ print("Speaker channel isolation passed",flush=True)
  with wave.open(str(d.value.path())) as w:
   assert abs(w.getnframes()-22050)<200
   assert w.readframes(1)==bytes(4)

@@ -5,6 +5,12 @@
 #include "pe1/inventory.h"
 #include "pe1/inventory_queries.h"
 #include "pe_game.h"
+#include "pe1/render_camera.h"
+static int disc_dark;
+static void reset_disc_camera(void){
+    g_StudioPan.active=0;
+    if(disc_dark){Render_SetFadeColour(8);disc_dark=0;}
+}
 #include "pe_studio_path.h"
 static StudioPath movement;
 static int moving_step=-1;
@@ -87,6 +93,7 @@ static void program_load(void){
     pe_mod_log("pe_qol","Studio visual story: %d instructions",program_count);
 }
 static void program_scene(int room){
+    reset_disc_camera();
     moving_step=-1;
     pc=-1;entry_error=delay_frames=waiting_battle=0;program_room=room;
     if(g_StudioField)g_StudioField->darkness=0;
@@ -99,6 +106,7 @@ static void program_scene(int room){
     }
 }
 static int program_stop(const char *reason){
+    reset_disc_camera();
     moving_step=-1;
     pc=-1;waiting_battle=delay_frames=0;
     if(g_StudioField){camera_cut(0);g_StudioField->darkness=0;}
@@ -151,7 +159,17 @@ static int program_move(StudioStep *step){
     if(!actor)return program_stop(NULL);
     int x=npc?(int)npc->route.x:actor->pos_x>>16,z=npc?(int)npc->route.z:actor->pos_z>>16;
     if(moving_step!=pc){
-        if(!studio_path(&movement,floors[step->room],(PeStudioPoint){x,z},(PeStudioPoint){step->b,step->c}))
+        if(!floors[step->room]){
+            movement.next=0;movement.count=1;
+            movement.point[0]=(PeStudioPoint){step->b,step->c};
+            /* Reject the whole leg before moving if the segment leaves the floor. */
+            int n=SDL_max(abs(step->b-x),abs(step->c-z));
+            for(int i=0;i<=n;i++){
+                int xx=x+(int)((int64_t)i*(step->b-x)/SDL_max(1,n));
+                int zz=z+(int)((int64_t)i*(step->c-z)/SDL_max(1,n));
+                if(!studio_floor(xx,zz))return program_stop("Walk crosses a floor edge.");
+            }
+        }else if(!studio_path(&movement,floors[step->room],(PeStudioPoint){x,z},(PeStudioPoint){step->b,step->c}))
             return program_stop("No connected path.");
         moving_step=pc;
     }
@@ -171,16 +189,10 @@ static int program_move(StudioStep *step){
         if(slot>=0){patrol_paths[slot].next=patrol_paths[slot].count=0;npc->route_blocked=0;}
         pe_npc_set_pose(npc->handle,x,npc->y,z,npc->current_yaw);
     }else{
-        PeStudioMesh *mesh=floors[step->room];
-        if(!mesh)return program_stop(NULL);
-        for(unsigned j=0;j<mesh->ntriangles;j++){
-            CollisionTriangleXZ *face=mesh->triangles+j;
-            if(!Geo_PointInTri(face,x,z))continue;
-            actor->pos_x=actor->base_x=x*65536;actor->pos_z=actor->base_z=z*65536;
-            actor->collision_face=actor->collision_face_mirror=face;
-            return 1;
-        }
-        return program_stop("Movement blocked.");
+        void *face=studio_face(x,z);
+        if(!face)return program_stop("Movement blocked.");
+        actor->pos_x=actor->base_x=x*65536;actor->pos_z=actor->base_z=z*65536;
+        actor->collision_face=actor->collision_face_mirror=face;
     }
     return 1;
 }
@@ -215,8 +227,19 @@ static int program_tick(int room,uint32_t pressed,int x,int z){
         if(start>=0&&!strcmp(program[start].op,"area"))set_value(program[start].c,1);
         return program_stop(NULL);
     }
-    if(!g_StudioField&&(OP("walk")||OP("Fade")||OP("battle")||OP("focus")))
-        return program_stop("Needs an independent room.");
+    if(!g_StudioField&&OP("focus")){
+        g_StudioPan=(StudioPan){a!=0,b,c};
+        delay_frames=10;
+        return 1;
+    }
+    if(!g_StudioField&&OP("Fade")){
+        int intensity=SDL_clamp(a,0,100)*255/100;
+        if(intensity)CdRom_SetScreenPos(10,intensity,intensity,intensity,2);
+        else Render_SetFadeColour(10);
+        disc_dark=intensity;
+        delay_frames=10;
+        return 1;
+    }
     if(OP("Inventory")){
         if(a<1||a>235||!pe_base_item(a))return program_stop("Unknown inventory item.");
         Inv_SelectActiveList(0);
@@ -250,6 +273,7 @@ static int program_tick(int room,uint32_t pressed,int x,int z){
         }
         const PeStudioFight *api=pe_service_get("studio_fight",1);
         PeStudioSpawn enemy={.x=a,.z=b};
+        reset_disc_camera();
         camera_cut(0);
         if(!api||!studio_floor(a,b)||strlen(step->text)>=sizeof enemy.name)
             return program_stop("Check enemy pack and placement.");

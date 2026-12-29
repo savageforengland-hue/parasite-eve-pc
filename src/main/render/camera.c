@@ -1,6 +1,7 @@
 #include "common.h"
 #ifdef PE_MODS
 #include "pe1/studio_room.h"
+StudioPan g_StudioPan;
 #endif
 #include "pe1/battle_runtime.h"
 #include "pe1/field_movement.h"
@@ -660,6 +661,13 @@ int Render_SetViewport(const s32 *position) {
     gte_stsxy2(local.projected);
     screen_x = local.projected[0];
     screen_y = local.projected[1];
+#ifdef PE_MODS
+    /* Use the normal viewport smoothing and camera bounds on original maps. */
+    if(!g_StudioField&&g_StudioPan.active){
+        screen_x=160+g_StudioPan.x;
+        screen_y=112+g_StudioPan.y;
+    }
+#endif
     {
         double exact_x = screen_x;
         double exact_y = screen_y;

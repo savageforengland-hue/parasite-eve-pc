@@ -54,5 +54,21 @@ const event=original.rooms[0].objects[0].events[0];
 event.value="236";
 assert.throws(()=>compileStory(original),/inventory item/);
 event.op="MoveNPC";
-assert.throws(()=>compileStory(original),/independent field/);
+assert.throws(()=>compileStory(original),/Choose a NPC/);
 console.log("Disc map entry and inventory checks passed");
+const map=original.rooms[0];
+map.objects.push(npc,{...enemy,x:420,y:310});
+original.enemies=[{id:"pack",nativePack:"Guard"}];
+map.objects[0].events=[
+  {op:"MoveNPC",value:"n",x:420,y:310},
+  {op:"Focus",value:"e"},{op:"Fade",value:45},
+  {op:"Battle",value:"e"}
+];
+const result=compileStory(original,null,(room,point,name,camera)=>{
+  assert.equal(room,map);
+  assert.equal(point.x,420);
+  return camera?{x:-20,z:10}:{x:127,z:-300};
+});
+assert.match(result.script,/walk\t1\t127\t-300/);
+assert.match(result.script,/focus\t65\t-20\t10/);
+assert.match(result.script,/battle\t127\t-300\t\d+\tGuard/);

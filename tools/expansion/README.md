@@ -1,4 +1,4 @@
-# Expansion Studio 0.25.0 • Offline desktop preview
+# Expansion Studio 0.26.0 • Offline desktop preview
 
 Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStudio on Linux x64. Keep the libraries together. This unsigned preview works offline.
 
@@ -15,7 +15,7 @@ Extract the whole archive. Start ExpansionStudio.exe on Windows or ExpansionStud
 
 ## Sound and music
 
-Import your own recording under **Assets → Sounds** or **Assets → Music**. Drag across its waveform to select a range. Adjust volume, playback speed and fades in seconds. **Preview** plays the edited clip. **Save WAV** renders a single pass in 44.1 kHz stereo, up to ten minutes. **Use full recording** resets the trim.
+Use **Left** and **Right** for a quiet speaker check before mixing. Import your own recording under **Assets → Sounds** or **Assets → Music**. Drag across its waveform to select a range. Adjust volume, playback speed and fades in seconds. **Preview** plays the edited clip. **Save WAV** renders a single pass in 44.1 kHz stereo, up to ten minutes. **Use full recording** resets the trim.
 
 Choose **Use as music** or **Use as ambience** for the current room. Enable Loop on tracks that should repeat. **Room mix** previews both together. Use non-looping recordings for short event sounds.
 
@@ -30,7 +30,6 @@ Choose **Use as music** or **Use as ambience** for the current room. Enable Loop
 5. Choose **Start battle** and an enemy linked to a native pack. Add **Give story key** and **Unlock door** after it. Enable the starting lock on that door. Victory resumes the sequence. A retreat cancels the rest. Use a repeatable interaction for fights that must be retried.
 6. Choose **Game content → Install into bundled game**. Restart through **Start bundled game**. Turn on All mods, PE Enhancements, RE rooms and Enemy import in F1 and restart after changing settings. Enter from the configured source map. Use a separate test save.
 
-### Scope
 
 ### Give equipment on a real map
 
@@ -45,11 +44,13 @@ Choose **Use as music** or **Use as ambience** for the current room. Enable Loop
 
 A linked disc map supports first-entry events, native NPCs and native doors. Dialogue, choices, inventory, flags, sound, room music, ambience, waits, healing, unlocking and transfers use the native game. First entry applies to the map across its camera views. Original disc scripts remain active.
 
-Use an independent room for triangular routing, free-standing event markers, scripted battles, camera focus and fades. Place route targets on connected triangles. Shared edges connect floors. Touching at a corner is insufficient. Recheck narrow triangles after projecting the floor into native coordinates. Routes do not avoid moving actors or handle stairs between overlapping floors.
+Disc events also support walking, scripted battles, camera focus and fades. Select the matching original view and load the disc before export. Focus pans within the available background. For a corner, add a separate walk to each turning point. Each straight segment must stay on the floor. Avoid overlapping floors, barriers and scenes controlled by the original script.
+
+Use an independent room for automatic triangular routing and free-standing event markers. Place route targets on connected triangles. Shared edges connect floors. Touching at a corner is insufficient. Recheck narrow triangles after projecting the floor into native coordinates. Routes do not avoid moving actors or handle stairs between overlapping floors.
 
 ## Keep matching saves
 
-The game can store the current room’s first eight native NPCs, including their integer floor coordinates, facing and patrol targets. A moving patrol resumes after load. Exact animation frames and unfinished event sequences are not saved. If the roster or floor changes, the game can fall back to the authored position. Optional records depend on free space in the game’s save extension. Use a separate test save when editing a room or changing its event order.
+The game can store the current room’s first 16 native NPCs, including their integer floor coordinates, facing and patrol targets. For larger casts keep the hidden .pe-ext folder together with the save slot when making backups. A moving patrol resumes after load. Exact animation frames and unfinished event sequences are not saved. If the roster or floor changes, the game can fall back to the authored position. Optional records depend on free space in the game’s save extension. Use a separate test save when editing a room or changing its event order.
 
 Use plain English text, up to 26 characters per question, 12 per answer and 256 per dialogue line. The export supports 128 saved values, 2,048 instructions and 128 recordings with a 128 MB combined WAV limit. Two room streams and six effect channels play through SDL. The game can still play its own soundtrack. Avoid clipping by lowering the two room levels before exporting.
 
@@ -170,7 +171,7 @@ Select a native NPC and enable **Ask a Yes / No question**. Write a short questi
 
 **Battle after Yes** offers the M030 rat encounter or one to three copies of a named imported pack. Link the installed pack in Enemies first. The native game transfers to the M030 arena. It restores the original position after victory or escape. Require conditions are checked before the question. Give, Flag and Take run on Yes, deferred until victory if a fight is attached. A loss follows the game's Game Over path. Avoid saving during a fight trip. Branch scenes run in the bundled game only. The following section covers in-place combat and camera moves in independent fields.
 
-# Exchange Station · Expansion Studio 0.25.0
+# Exchange Station · Expansion Studio 0.26.0
 
 ## Play the example
 

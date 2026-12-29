@@ -3,6 +3,18 @@ import os,sys,struct
 from enemy_import_fights import Game,CROSS,wait_battle,wait_home
 disc,content,root=[Path(a).resolve() for a in sys.argv[1:4]]
 root.mkdir()
+if "--large-cast" in sys.argv:
+ from shutil import copytree
+ content=copytree(content,root/"content")
+ actors=content/"Studio-NPCs.tsv"
+ walker=next(line for line in actors.read_text().splitlines() if "Walker" in line)
+ with actors.open("a") as f:
+    for number in range(2,10):
+        f.write(walker.replace("Walker",f"Cast{number}")+"\n")
+ story=content/"Studio-Story.tsv"
+ question="451\t0\t0\task\t"
+ assert question in story.read_text()
+ story.write_text(story.read_text().replace(question,"451\t0\t0\twalk\t9\t372\t-300\t-\n"+question,1))
 os.environ.update(PE_STUDIO_FIELDS=str(content/'fields'),PE_STUDIO_ROOMS=str(content/'Studio-Rooms.tsv'),
                   PE_STUDIO_DOORS=str(content/'Studio-Doors.tsv'),PE_STUDIO_NPCS=str(content/'Studio-NPCs.tsv'),PE_STUDIO_ENEMIES=str(content/'Studio-Battles.tsv'))
 g=Game(Path(os.environ.get('PE_STUDIO_TEST_EXE','build/studio/addons/parasite-eve-pc')).resolve(),str(disc),root/'play')

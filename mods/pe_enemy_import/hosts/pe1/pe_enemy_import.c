@@ -481,7 +481,7 @@ static int studio_fight(const char *name, int count, const PeStudioSpawn *team,
         if (!choices[j]) return 0;
     }
     if (team) {
-        if (!g_StudioField || !pe_field_ready() || g_GameState.memcard_init_phase ||
+        if (!pe_field_ready() || g_GameState.memcard_init_phase ||
             (g_GameState.story_day_flags&3) || !pe_enemy_battle_local_prepare(team,choices,count)) return 0;
     } else if (choices[0]) {
         if (!pe_enemy_battle_arm(choices[0],count,1)) return 0;
